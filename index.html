@@ -798,7 +798,8 @@
           const remoteData = snap.data();
           if (remoteData && remoteData.years) {
             isApplyingRemote = true;
-            appState = remoteData;
+            // 남편/아내, 보고 있는 연도는 기기별로 유지
+            appState = { ...remoteData, role: appState.role, currentYear: appState.currentYear };
             localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(appState));
             renderAll();
             isApplyingRemote = false;
@@ -825,10 +826,12 @@
           const firestoreModule = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
           const { setDoc } = firestoreModule;
           await setDoc(getLedgerDocRef(firestoreModule), appState);
+          return true;
         } catch (e) {
           console.warn('Firestore save error:', e);
         }
       }
+      return false;
     }
 
     // ==================== HELPERS ====================
@@ -1523,7 +1526,7 @@
       }
       const mode = document.querySelector('input[name="upload-mode"]:checked').value;
       const reader = new FileReader();
-      reader.onload = function(e) {
+      reader.onload = async function(e) {
         try {
           const data = new Uint8Array(e.target.result);
           const wb = XLSX.read(data, { type: 'array', cellDates: true });
@@ -1604,9 +1607,14 @@
           }
 
           closeModal('modal-excel-upload');
-          persistState();
+          const saving = persistState();
           renderAll();
-          showToast(`업로드 완료! (내역 ${importedTx}건, 규칙 ${importedRules}건 반영)`, 'success');
+          showToast('서버에 저장하는 중...', 'info');
+          if (await saving) {
+            showToast(`업로드·동기화 완료! (내역 ${importedTx}건, 규칙 ${importedRules}건)`, 'success');
+          } else {
+            showToast('이 기기에만 저장됐어요. 동기화에 실패했습니다.', 'error');
+          }
         } catch (err) {
           console.error(err);
           showToast('엑셀 파일 파싱 중 오류가 발생했습니다.', 'error');
