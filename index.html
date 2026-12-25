@@ -1,0 +1,2556 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="우리가계부" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png?v=2" />
+  <link rel="apple-touch-icon" href="./icon.png?v=2" />
+  <title>우리집 공유 가계부</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Pretendard / Inter / Noto Sans KR -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (xlsx) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- ExcelJS (styled xlsx export) -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <!-- JSZip (native Excel chart injection) -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans KR"', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+            },
+            warm: {
+              50: '#fafaf9',
+              100: '#f5f5f4',
+              200: '#e7e5e4',
+              800: '#292524',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      color: #1e293b;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    @media print {
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between py-3 gap-3">
+        <!-- Brand & Sync Status -->
+        <div class="flex items-center justify-between sm:justify-start gap-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md">
+              <i data-lucide="wallet" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h1 class="text-lg font-bold text-slate-900 leading-tight">우리집 공유 가계부</h1>
+              <div class="flex items-center gap-1.5 text-xs text-slate-500">
+                <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span id="sync-status-text">로컬 모드로 작동 중</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mobile Profile Switcher -->
+          <div class="sm:hidden">
+            <button id="profile-btn-mobile" onclick="toggleProfile()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors bg-blue-50 text-blue-700 border-blue-200">
+              <span>👨 남편</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Year Controls, Profile, Excel Actions -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Year Selector -->
+          <div class="flex items-center bg-slate-100 rounded-xl p-1 border border-slate-200">
+            <select id="year-select" onchange="changeYear(this.value)" class="bg-transparent text-sm font-semibold text-slate-800 pl-2 pr-1 py-1 focus:outline-none cursor-pointer">
+            </select>
+            <button onclick="openAddYearModal()" class="ml-1 px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-600 text-xs font-semibold rounded-lg shadow-sm border border-slate-200 transition-colors flex items-center gap-1" title="새 연도 추가">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> 연도 추가
+            </button>
+          </div>
+
+          <!-- Family Code / Profile Switcher (Desktop) -->
+          <div class="hidden sm:flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <button id="role-husband" onclick="setRole('남편')" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition-all bg-white text-blue-700 shadow-sm">👨 남편</button>
+            <button id="role-wife" onclick="setRole('아내')" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">👩 아내</button>
+          </div>
+
+          <!-- Excel Upload / Download Buttons -->
+          <div class="flex items-center gap-1.5">
+            <button onclick="openExcelUploadModal()" class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors shadow-sm">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>엑셀 업로드</span>
+            </button>
+            <button onclick="downloadExcel()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors shadow-sm">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>엑셀 다운로드</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex gap-1 sm:gap-4 -mb-px overflow-x-auto no-scrollbar">
+        <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-btn whitespace-nowrap py-3 px-3 sm:px-4 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors border-blue-600 text-blue-600">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+          대시보드 (월별 결산)
+        </button>
+        <button onclick="switchTab('transactions')" id="tab-transactions" class="tab-btn whitespace-nowrap py-3 px-3 sm:px-4 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors border-transparent text-slate-500 hover:text-slate-700">
+          <i data-lucide="list-ordered" class="w-4 h-4"></i>
+          가계부 내역
+          <span id="tx-count-badge" class="bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded-full font-medium">0</span>
+        </button>
+        <button onclick="switchTab('rules')" id="tab-rules" class="tab-btn whitespace-nowrap py-3 px-3 sm:px-4 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors border-transparent text-slate-500 hover:text-slate-700">
+          <i data-lucide="tags" class="w-4 h-4"></i>
+          자동분류 기준표
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ==================== TAB 1: DASHBOARD ==================== -->
+    <section id="view-dashboard" class="space-y-6">
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>누적 총 수입</span>
+            <span class="p-1.5 bg-blue-50 text-blue-600 rounded-lg"><i data-lucide="trending-up" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-income" class="text-xl font-bold text-slate-900 tabular-nums">₩0</div>
+          <div id="kpi-income-sub" class="text-xs text-slate-400 mt-1">이체 제외 기준</div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>누적 총 지출</span>
+            <span class="p-1.5 bg-rose-50 text-rose-600 rounded-lg"><i data-lucide="trending-down" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-expense" class="text-xl font-bold text-rose-600 tabular-nums">₩0</div>
+          <div id="kpi-expense-sub" class="text-xs text-slate-400 mt-1">실제 소비 기준</div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>순수지 (수입-지출)</span>
+            <span class="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg"><i data-lucide="piggy-bank" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-net" class="text-xl font-bold text-emerald-600 tabular-nums">₩0</div>
+          <div id="kpi-net-rate" class="text-xs text-slate-400 mt-1">저축률 0%</div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>월 평균 지출</span>
+            <span class="p-1.5 bg-amber-50 text-amber-600 rounded-lg"><i data-lucide="calendar-days" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-avg-expense" class="text-xl font-bold text-slate-900 tabular-nums">₩0</div>
+          <div id="kpi-active-months" class="text-xs text-slate-400 mt-1">데이터 있는 월 기준</div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition-shadow sm:col-span-2 lg:col-span-1">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>최대 지출 대분류</span>
+            <span class="p-1.5 bg-purple-50 text-purple-600 rounded-lg"><i data-lucide="pie-chart" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-top-cat" class="text-xl font-bold text-slate-900 truncate">-</div>
+          <div id="kpi-top-cat-amt" class="text-xs text-slate-400 mt-1 tabular-nums">₩0 (0%)</div>
+        </div>
+      </div>
+
+      <!-- Charts Section -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Monthly Bar + Line Chart -->
+        <div class="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-blue-600"></i>
+              월별 수입 / 지출 / 순수지 추이
+            </h2>
+            <span class="text-xs text-slate-400" id="chart-year-label">2026년</span>
+          </div>
+          <div class="relative h-72 w-full">
+            <canvas id="monthlyChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Category Donut Chart -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="pie-chart" class="w-4 h-4 text-rose-500"></i>
+              대분류별 지출 비중
+            </h2>
+          </div>
+          <div class="relative h-64 w-full flex-1 flex items-center justify-center">
+            <canvas id="categoryChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Monthly Income Table -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="coins" class="w-4 h-4 text-blue-600"></i>
+            1월 ~ 12월 월간 수입 현황표
+          </h2>
+          <span class="text-xs text-slate-500">남편/아내/기타 수입 및 월별 중요 일정(비고) 관리</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 text-xs font-semibold border-b border-slate-200">
+                <th class="px-4 py-3 sticky left-0 bg-slate-50 z-10 min-w-[140px]">구분</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">1월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">2월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">3월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">4월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">5월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">6월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">7월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">8월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">9월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">10월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">11월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">12월</th>
+                <th class="px-4 py-3 text-right bg-blue-50/60 text-blue-800 min-w-[110px]">연간 합계</th>
+              </tr>
+            </thead>
+            <tbody id="income-table-body" class="divide-y divide-slate-100 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Monthly Expense Matrix Table -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="receipt" class="w-4 h-4 text-rose-500"></i>
+            12개 지출 대분류 월별 집계표
+          </h2>
+          <span class="text-xs text-slate-500">이체 제외 실제 지출 기준</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 text-xs font-semibold border-b border-slate-200">
+                <th class="px-3 py-3 text-center min-w-[76px]">구분</th>
+                <th class="px-4 py-3 sticky left-0 bg-slate-50 z-10 min-w-[120px]">대분류</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">1월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">2월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">3월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">4월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">5월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">6월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">7월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">8월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">9월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">10월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">11월</th>
+                <th class="px-3 py-3 text-right min-w-[90px]">12월</th>
+                <th class="px-4 py-3 text-right bg-rose-50/60 text-rose-800 min-w-[110px]">연간 합계</th>
+              </tr>
+            </thead>
+            <tbody id="expense-table-body" class="divide-y divide-slate-100 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Monthly Notes / Important Events Editor -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="sticky-note" class="w-4 h-4 text-amber-500"></i>
+            월별 중요 일정 / 비고
+          </h2>
+          <span class="text-xs text-slate-400">수정 후 포커스 이동 또는 저장 시 자동 반영됩니다</span>
+        </div>
+        <div id="monthly-notes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: TRANSACTIONS ==================== -->
+    <section id="view-transactions" class="hidden space-y-4">
+      <!-- Filter & Action Bar -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 flex-1">
+            <select id="filter-month" onchange="renderTransactions()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="all">전체 월</option>
+              <option value="1">1월</option><option value="2">2월</option><option value="3">3월</option>
+              <option value="4">4월</option><option value="5">5월</option><option value="6">6월</option>
+              <option value="7">7월</option><option value="8">8월</option><option value="9">9월</option>
+              <option value="10">10월</option><option value="11">11월</option><option value="12">12월</option>
+            </select>
+
+            <select id="filter-type" onchange="renderTransactions()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="all">전체 타입</option>
+              <option value="수입">수입</option>
+              <option value="지출">지출</option>
+              <option value="이체">이체</option>
+            </select>
+
+            <select id="filter-category" onchange="renderTransactions()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="all">전체 대분류</option>
+            </select>
+
+            <div class="relative flex-1 min-w-[180px] max-w-xs">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input id="filter-search" type="text" oninput="renderTransactions()" placeholder="가맹점, 메모, 결제수단 검색..." class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+
+            <label class="inline-flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium cursor-pointer select-none hover:bg-slate-100">
+              <input id="toggle-exclude-transfer" type="checkbox" checked onchange="renderTransactions()" class="rounded text-blue-600 focus:ring-blue-500" />
+              <span>[이체 제외]</span>
+            </label>
+          </div>
+
+          <button onclick="openTxModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold flex items-center gap-1.5 shadow-sm transition-colors">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            새 내역 추가
+          </button>
+        </div>
+
+        <!-- Filtered Summary Bar -->
+        <div class="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-100 text-xs sm:text-sm">
+          <span class="text-slate-500">필터 결과: <strong id="tx-filtered-count" class="text-slate-900">0</strong>건</span>
+          <span class="text-slate-500">수입 합계: <strong id="tx-filtered-income" class="text-blue-600 tabular-nums">₩0</strong></span>
+          <span class="text-slate-500">지출 합계: <strong id="tx-filtered-expense" class="text-rose-600 tabular-nums">₩0</strong></span>
+        </div>
+      </div>
+
+      <!-- Transactions Table -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 text-xs font-semibold border-b border-slate-200">
+                <th class="px-4 py-3 whitespace-nowrap">날짜</th>
+                <th class="px-3 py-3 whitespace-nowrap">타입</th>
+                <th class="px-3 py-3 whitespace-nowrap">맞춤 대분류</th>
+                <th class="px-3 py-3 whitespace-nowrap">맞춤 소분류</th>
+                <th class="px-3 py-3 min-w-[160px]">내용 (가맹점명)</th>
+                <th class="px-3 py-3 text-right whitespace-nowrap">금액</th>
+                <th class="px-3 py-3 whitespace-nowrap">결제수단</th>
+                <th class="px-3 py-3 min-w-[140px]">메모 (구매품목)</th>
+                <th class="px-3 py-3 text-center whitespace-nowrap">작성자</th>
+                <th class="px-3 py-3 text-center whitespace-nowrap">관리</th>
+              </tr>
+            </thead>
+            <tbody id="tx-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: AUTO-CLASSIFICATION RULES ==================== -->
+    <section id="view-rules" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Rules CRUD List -->
+        <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">키워드 자동분류 기준표</h2>
+              <p class="text-xs text-slate-500 mt-0.5">내역 입력 시 가맹점명/메모에 키워드가 포함되면 대분류·소분류를 자동 추천합니다.</p>
+            </div>
+            <button onclick="openRuleModal()" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="plus" class="w-4 h-4"></i> 규칙 추가
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 text-xs font-semibold border-b border-slate-200">
+                  <th class="px-4 py-3">키워드</th>
+                  <th class="px-4 py-3">타입</th>
+                  <th class="px-4 py-3">맞춤 대분류</th>
+                  <th class="px-4 py-3">맞춤 소분류</th>
+                  <th class="px-4 py-3 text-center">관리</th>
+                </tr>
+              </thead>
+              <tbody id="rules-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Category Master Reference -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 h-fit">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="layers" class="w-4 h-4 text-indigo-600"></i>
+            기본 카테고리 마스터
+          </h2>
+          <div id="category-master-list" class="space-y-3 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Add Year Modal -->
+  <div id="modal-add-year" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-slate-900">새 연도 추가</h3>
+        <button onclick="closeModal('modal-add-year')" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1.5">연도 입력 (예: 2027, 2028)</label>
+        <input id="new-year-input" type="number" min="2020" max="2050" value="2027" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modal-add-year')" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">취소</button>
+        <button onclick="confirmAddYear()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white">추가하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transaction Add/Edit Modal -->
+  <div id="modal-tx" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-tx-title" class="text-lg font-bold text-slate-900">새 내역 추가</h3>
+        <button onclick="closeModal('modal-tx')" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="tx-form" onsubmit="saveTransaction(event)" class="space-y-3.5">
+        <input type="hidden" id="tx-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">날짜</label>
+            <input id="tx-date" type="date" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">타입</label>
+            <select id="tx-type" onchange="updateTxCategoryOptions()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+              <option value="지출">지출</option>
+              <option value="수입">수입</option>
+              <option value="이체">이체</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">내용 (가맹점명) <span class="text-blue-600 font-normal">- 입력 시 자동분류 추천</span></label>
+          <input id="tx-merchant" type="text" required oninput="suggestCategoryByKeyword()" placeholder="예: 스타벅스, 쿠팡, 버킷플레이스" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          <div id="tx-auto-hint" class="hidden mt-1.5 text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+            <span id="tx-auto-hint-text"></span>
+            <button type="button" onclick="applyAutoSuggestion()" class="font-bold underline ml-2">적용</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">금액 (₩)</label>
+            <input id="tx-amount" type="number" required min="0" step="1" placeholder="0" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm tabular-nums focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">결제수단</label>
+            <input id="tx-payment" type="text" placeholder="예: 현대카드, 신한은행, 온누리" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">맞춤 대분류</label>
+            <select id="tx-cat-major" onchange="updateTxSubCategoryOptions()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">맞춤 소분류</label>
+            <select id="tx-cat-minor" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">메모 (구매품목)</label>
+          <input id="tx-memo" type="text" oninput="suggestCategoryByKeyword()" placeholder="세부 구매 품목이나 메모 입력" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeModal('modal-tx')" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">취소</button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Rule Add/Edit Modal -->
+  <div id="modal-rule" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-rule-title" class="text-lg font-bold text-slate-900">자동분류 규칙 추가</h3>
+        <button onclick="closeModal('modal-rule')" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="rule-form" onsubmit="saveRule(event)" class="space-y-3.5">
+        <input type="hidden" id="rule-id" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">매칭 키워드</label>
+          <input id="rule-keyword" type="text" required placeholder="예: 스타벅스, 쿠팡, 다이소" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">타입</label>
+          <select id="rule-type" onchange="updateRuleMajorOptions()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <option value="지출">지출</option>
+            <option value="수입">수입</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">맞춤 대분류</label>
+            <select id="rule-major" onchange="updateRuleMinorOptions()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">맞춤 소분류</label>
+            <select id="rule-minor" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('modal-rule')" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">취소</button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Excel Upload Modal -->
+  <div id="modal-excel-upload" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-slate-900">엑셀(.xlsx) 업로드</h3>
+        <button onclick="closeModal('modal-excel-upload')" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p class="text-xs text-slate-500 leading-relaxed">
+        <strong>가계부_내역입력</strong> 및 <strong>자동분류_기준표</strong> 시트가 포함된 엑셀 파일을 업로드하세요.<br />
+        현재 선택된 연도(<strong id="upload-target-year" class="text-blue-600">2026년</strong>)에 반영됩니다.
+      </p>
+      <div class="space-y-2">
+        <label class="block text-xs font-semibold text-slate-600">업로드 방식</label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="flex items-center gap-2 p-2.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 text-sm">
+            <input type="radio" name="upload-mode" value="merge" checked class="text-blue-600" />
+            <span>기존 내역과 병합</span>
+          </label>
+          <label class="flex items-center gap-2 p-2.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 text-sm">
+            <input type="radio" name="upload-mode" value="overwrite" class="text-blue-600" />
+            <span>전체 덮어쓰기</span>
+          </label>
+        </div>
+      </div>
+      <div>
+        <input id="excel-file-input" type="file" accept=".xlsx,.xls" class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer border border-dashed border-slate-300 rounded-xl p-3" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modal-excel-upload')" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">취소</button>
+        <button onclick="handleExcelUpload()" class="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">업로드 적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase + App Logic -->
+  <script type="module">
+    // ==================== CATEGORY MASTER ====================
+    const INCOME_MASTER = {
+      '남편': ['급여', '급여외'],
+      '아내': ['급여', '급여외'],
+      '기타': ['기타', '기타(상품권)']
+    };
+
+    const EXPENSE_MASTER = {
+      '식비': ['배달,외식', '식재료'],
+      '생활비': ['소모품', '가구/가전', '생활서비스', '기타'],
+      '육아': ['교육', '장난감, 체험', '육아용품'],
+      '건강': ['병원', '약국', '운동/건강관리'],
+      '미용': ['미용'],
+      '쇼핑/문화': ['의류', '문화생활', '자기계발', '여행', '경조/선물'],
+      '차량/교통': ['유류비', '주차비', '자동차 유지보수비', '교통비', '택시비'],
+      '주거비': ['아파트 대출금', '관리비', '가스비', '전기세', '수도세'],
+      '통신비': ['핸드폰_남편', '핸드폰_아내', '인터넷/TV'],
+      '보험': ['자동차보험', '화재보험', '종합보험_남편', '종합보험_아내', '종합보험_아이'],
+      '세금': ['국민연금/건강보험', '세금/기타고정비'],
+      '겟돈': ['친가 계']
+    };
+
+    const EXPENSE_GROUPS = {
+      '변동지출': ['식비', '생활비', '육아', '건강', '미용', '쇼핑/문화', '차량/교통'],
+      '고정지출': ['주거비', '통신비', '보험', '세금', '겟돈']
+    };
+
+    const CHART_COLORS = [
+      '#2563eb', '#e11d48', '#f59e0b', '#10b981', '#8b5cf6',
+      '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#6366f1', '#64748b'
+    ];
+
+    // ==================== DEFAULT SAMPLE DATA (2026년 7~11월) ====================
+    function createDefaultRules() {
+      return [
+        { id: 'r1', keyword: '스타벅스', type: '지출', major: '식비', minor: '배달,외식' },
+        { id: 'r2', keyword: '버킷플레이스', type: '지출', major: '생활비', minor: '가구/가전' },
+        { id: 'r3', keyword: '온누리충전', type: '지출', major: '식비', minor: '식재료' },
+        { id: 'r4', keyword: '쿠팡', type: '지출', major: '생활비', minor: '소모품' },
+        { id: 'r5', keyword: '네이버페이', type: '지출', major: '생활비', minor: '기타' },
+        { id: 'r6', keyword: '배달의민족', type: '지출', major: '식비', minor: '배달,외식' },
+        { id: 'r7', keyword: '이마트', type: '지출', major: '식비', minor: '식재료' },
+        { id: 'r8', keyword: '소아과', type: '지출', major: '건강', minor: '병원' },
+        { id: 'r9', keyword: '약국', type: '지출', major: '건강', minor: '약국' },
+        { id: 'r10', keyword: '급여', type: '수입', major: '남편', minor: '급여' },
+        { id: 'r11', keyword: '아내급여', type: '수입', major: '아내', minor: '급여' },
+        { id: 'r12', keyword: '출산축하금', type: '수입', major: '기타', minor: '기타' }
+      ];
+    }
+
+    function createSample2026Transactions() {
+      return [
+        // 7월
+        { id: 's26-01', date: '2026-07-10', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '남편 급여 (7월)', amount: 4200000, currency: 'KRW', payment: '신한은행', memo: '7월 정기급여', month: 7, major: '남편', minor: '급여', author: '남편' },
+        { id: 's26-02', date: '2026-07-15', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '아내 급여 (7월)', amount: 2650000, currency: 'KRW', payment: 'KB국민은행', memo: '7월 정기급여', month: 7, major: '아내', minor: '급여', author: '아내' },
+        { id: 's26-03', date: '2026-07-05', type: '지출', appMajor: '생활', appMinor: '가구', merchant: '버킷플레이스', amount: 1180000, currency: 'KRW', payment: '현대카드', memo: '아기방 수납장 및 소파 테이블', month: 7, major: '생활비', minor: '가구/가전', author: '아내' },
+        { id: 's26-04', date: '2026-07-12', type: '지출', appMajor: '식비', appMinor: '식재료', merchant: '온누리충전', amount: 500000, currency: 'KRW', payment: '온누리상품권', memo: '전통시장 장보기 충전', month: 7, major: '식비', minor: '식재료', author: '남편' },
+        { id: 's26-05', date: '2026-07-18', type: '지출', appMajor: '카페', appMinor: '커피', merchant: '스타벅스', amount: 24500, currency: 'KRW', payment: '현대카드', memo: '아이스 아메리카노, 케이크', month: 7, major: '식비', minor: '배달,외식', author: '아내' },
+        { id: 's26-06', date: '2026-07-22', type: '지출', appMajor: '육아', appMinor: '아기용품', merchant: '쿠팡', amount: 640000, currency: 'KRW', payment: '신한카드', memo: '신생아 기저귀, 물티슈, 젖병소독기', month: 7, major: '육아', minor: '육아용품', author: '아내' },
+        { id: 's26-07', date: '2026-07-25', type: '지출', appMajor: '주거', appMinor: '관리비', merchant: '아파트 관리비', amount: 295000, currency: 'KRW', payment: '자동이체', memo: '7월 관리비', month: 7, major: '주거비', minor: '관리비', author: '남편' },
+        { id: 's26-08', date: '2026-07-28', type: '이체', appMajor: '이체', appMinor: '내계좌이체', merchant: '공동생활비 이체', amount: 2000000, currency: 'KRW', payment: '신한은행', memo: '생활비 통장 이체', month: 7, major: '기타', minor: '미분류', author: '남편' },
+
+        // 8월
+        { id: 's26-09', date: '2026-08-10', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '남편 급여 (8월)', amount: 4200000, currency: 'KRW', payment: '신한은행', memo: '8월 정기급여', month: 8, major: '남편', minor: '급여', author: '남편' },
+        { id: 's26-10', date: '2026-08-15', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '아내 급여 (8월)', amount: 2650000, currency: 'KRW', payment: 'KB국민은행', memo: '8월 정기급여', month: 8, major: '아내', minor: '급여', author: '아내' },
+        { id: 's26-11', date: '2026-08-20', type: '수입', appMajor: '기타수입', appMinor: '수당', merchant: '남편 급여외 수당', amount: 450000, currency: 'KRW', payment: '신한은행', memo: '여름 휴가비 지원', month: 8, major: '남편', minor: '급여외', author: '남편' },
+        { id: 's26-12', date: '2026-08-03', type: '지출', appMajor: '식비', appMinor: '외식', merchant: '아웃백스테이크하우스', amount: 185000, currency: 'KRW', payment: '현대카드', memo: '주말 가족 외식', month: 8, major: '식비', minor: '배달,외식', author: '남편' },
+        { id: 's26-13', date: '2026-08-09', type: '지출', appMajor: '육아', appMinor: '분유', merchant: '네이버페이', amount: 890000, currency: 'KRW', payment: '네이버페이', memo: '분유, 아기 세제, 방수패드', month: 8, major: '육아', minor: '육아용품', author: '아내' },
+        { id: 's26-14', date: '2026-08-14', type: '지출', appMajor: '건강', appMinor: '병원', merchant: '미래소아청소년과', amount: 145000, currency: 'KRW', payment: '신한카드', memo: '영유아 검진 및 예방접종', month: 8, major: '건강', minor: '병원', author: '아내' },
+        { id: 's26-15', date: '2026-08-19', type: '지출', appMajor: '생활', appMinor: '생필품', merchant: '쿠팡', amount: 430000, currency: 'KRW', payment: '신한카드', memo: '생수, 세제, 휴지 대량구매', month: 8, major: '생활비', minor: '소모품', author: '남편' },
+        { id: 's26-16', date: '2026-08-22', type: '지출', appMajor: '교통', appMinor: '주유', merchant: 'GS칼텍스', amount: 120000, currency: 'KRW', payment: '현대카드', memo: '주유', month: 8, major: '차량/교통', minor: '유류비', author: '남편' },
+        { id: 's26-17', date: '2026-08-25', type: '지출', appMajor: '금융', appMinor: '보험', merchant: '삼성화재/현대해상', amount: 480000, currency: 'KRW', payment: '자동이체', memo: '부부 및 태아보험료', month: 8, major: '보험', minor: '종합보험_아이', author: '남편' },
+
+        // 9월 (비고: 출산축하금 50만, 추석 50만)
+        { id: 's26-18', date: '2026-09-10', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '남편 급여 (9월)', amount: 4200000, currency: 'KRW', payment: '신한은행', memo: '9월 정기급여', month: 9, major: '남편', minor: '급여', author: '남편' },
+        { id: 's26-19', date: '2026-09-15', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '아내 급여 (9월)', amount: 2650000, currency: 'KRW', payment: 'KB국민은행', memo: '9월 정기급여', month: 9, major: '아내', minor: '급여', author: '아내' },
+        { id: 's26-20', date: '2026-09-18', type: '수입', appMajor: '기타', appMinor: '축하금', merchant: '출산축하금', amount: 500000, currency: 'KRW', payment: '현금', memo: '지자체/회사 출산축하금', month: 9, major: '기타', minor: '기타', author: '남편' },
+        { id: 's26-21', date: '2026-09-24', type: '수입', appMajor: '기타(상품권)', appMinor: '명절', merchant: '추석 상여/상품권', amount: 500000, currency: 'KRW', payment: '상품권', memo: '추석 명절 상품권', month: 9, major: '기타', minor: '기타(상품권)', author: '남편' },
+        { id: 's26-22', date: '2026-09-05', type: '지출', appMajor: '경조사', appMinor: '명절', merchant: '양가 추석 용돈', amount: 1000000, currency: 'KRW', payment: '현금', memo: '양가 부모님 추석 용돈', month: 9, major: '쇼핑/문화', minor: '경조/선물', author: '남편' },
+        { id: 's26-23', date: '2026-09-11', type: '지출', appMajor: '식비', appMinor: '장보기', merchant: '온누리충전', amount: 500000, currency: 'KRW', payment: '온누리상품권', memo: '추석 장보기 충전', month: 9, major: '식비', minor: '식재료', author: '아내' },
+        { id: 's26-24', date: '2026-09-14', type: '지출', appMajor: '육아', appMinor: '육아용품', merchant: '버킷플레이스', amount: 750000, currency: 'KRW', payment: '현대카드', memo: '유아용 매트 및 안전가드', month: 9, major: '육아', minor: '육아용품', author: '아내' },
+        { id: 's26-25', date: '2026-09-20', type: '지출', appMajor: '식비', appMinor: '배달', merchant: '배달의민족', amount: 168000, currency: 'KRW', payment: '현대카드', memo: '주말 저녁 배달 외', month: 9, major: '식비', minor: '배달,외식', author: '남편' },
+        { id: 's26-26', date: '2026-09-26', type: '지출', appMajor: '생활', appMinor: '관리비', merchant: '아파트 관리비', amount: 310000, currency: 'KRW', payment: '자동이체', memo: '9월 관리비', month: 9, major: '주거비', minor: '관리비', author: '남편' },
+
+        // 10월
+        { id: 's26-27', date: '2026-10-10', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '남편 급여 (10월)', amount: 4200000, currency: 'KRW', payment: '신한은행', memo: '10월 정기급여', month: 10, major: '남편', minor: '급여', author: '남편' },
+        { id: 's26-28', date: '2026-10-15', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '아내 급여 (10월)', amount: 2650000, currency: 'KRW', payment: 'KB국민은행', memo: '10월 정기급여', month: 10, major: '아내', minor: '급여', author: '아내' },
+        { id: 's26-29', date: '2026-10-20', type: '수입', appMajor: '기타수입', appMinor: '급여외', merchant: '아내 급여외', amount: 350000, currency: 'KRW', payment: 'KB국민은행', memo: '부업/프리랜서 정산', month: 10, major: '아내', minor: '급여외', author: '아내' },
+        { id: 's26-30', date: '2026-10-04', type: '지출', appMajor: '식비', appMinor: '식재료', merchant: '이마트 트레이더스', amount: 520000, currency: 'KRW', payment: '현대카드', memo: '월간 식료품 장보기', month: 10, major: '식비', minor: '식재료', author: '남편' },
+        { id: 's26-31', date: '2026-10-08', type: '지출', appMajor: '패션', appMinor: '의류', merchant: '네이버페이', amount: 410000, currency: 'KRW', payment: '네이버페이', memo: '가을 아기 내복 및 부부 옷', month: 10, major: '쇼핑/문화', minor: '의류', author: '아내' },
+        { id: 's26-32', date: '2026-10-15', type: '지출', appMajor: '카페', appMinor: '커피', merchant: '스타벅스', amount: 32500, currency: 'KRW', payment: '현대카드', memo: '커피 원두 및 음료', month: 10, major: '식비', minor: '배달,외식', author: '아내' },
+        { id: 's26-33', date: '2026-10-21', type: '지출', appMajor: '육아', appMinor: '분유', merchant: '쿠팡', amount: 680000, currency: 'KRW', payment: '신한카드', memo: '분유, 기저귀, 유산균', month: 10, major: '육아', minor: '육아용품', author: '아내' },
+        { id: 's26-34', date: '2026-10-25', type: '지출', appMajor: '금융', appMinor: '보험', merchant: '삼성화재/현대해상', amount: 480000, currency: 'KRW', payment: '자동이체', memo: '보험료', month: 10, major: '보험', minor: '종합보험_아이', author: '남편' },
+        { id: 's26-35', date: '2026-10-27', type: '지출', appMajor: '건강', appMinor: '영양제', merchant: '아이허브', amount: 235000, currency: 'KRW', payment: '현대카드', memo: '부부 비타민, 오메가3', month: 10, major: '건강', minor: '약국', author: '남편' },
+
+        // 11월 (비고: 세희 백일)
+        { id: 's26-36', date: '2026-11-10', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '남편 급여 (11월)', amount: 4200000, currency: 'KRW', payment: '신한은행', memo: '11월 정기급여', month: 11, major: '남편', minor: '급여', author: '남편' },
+        { id: 's26-37', date: '2026-11-15', type: '수입', appMajor: '금융수입', appMinor: '급여', merchant: '아내 급여 (11월)', amount: 2650000, currency: 'KRW', payment: 'KB국민은행', memo: '11월 정기급여', month: 11, major: '아내', minor: '급여', author: '아내' },
+        { id: 's26-38', date: '2026-11-22', type: '수입', appMajor: '기타', appMinor: '기타', merchant: '세희 백일 축하금', amount: 600000, currency: 'KRW', payment: '현금', memo: '가족 백일 축하금', month: 11, major: '기타', minor: '기타', author: '아내' },
+        { id: 's26-39', date: '2026-11-05', type: '지출', appMajor: '육아', appMinor: '아기용품', merchant: '백일상 대여 및 떡', amount: 550000, currency: 'KRW', payment: '신한카드', memo: '세희 백일 잔치 준비', month: 11, major: '쇼핑/문화', minor: '경조/선물', author: '아내' },
+        { id: 's26-40', date: '2026-11-11', type: '지출', appMajor: '생활', appMinor: '가전', merchant: '버킷플레이스', amount: 980000, currency: 'KRW', payment: '현대카드', memo: '겨울용 가습기 및 공기청정기', month: 11, major: '생활비', minor: '가구/가전', author: '남편' },
+        { id: 's26-41', date: '2026-11-14', type: '지출', appMajor: '식비', appMinor: '외식', merchant: '한정식 가족모임', amount: 480000, currency: 'KRW', payment: '현대카드', memo: '세희 백일 가족 식사', month: 11, major: '식비', minor: '배달,외식', author: '남편' },
+        { id: 's26-42', date: '2026-11-18', type: '지출', appMajor: '식비', appMinor: '장보기', merchant: '온누리충전', amount: 500000, currency: 'KRW', payment: '온누리상품권', memo: '11월 장보기 충전', month: 11, major: '식비', minor: '식재료', author: '남편' },
+        { id: 's26-43', date: '2026-11-22', type: '지출', appMajor: '생활', appMinor: '생필품', merchant: '쿠팡', amount: 380000, currency: 'KRW', payment: '신한카드', memo: '아기 겨울용품 및 생필품', month: 11, major: '육아', minor: '육아용품', author: '아내' },
+        { id: 's26-44', date: '2026-11-25', type: '지출', appMajor: '금융', appMinor: '보험', merchant: '삼성화재/현대해상', amount: 480000, currency: 'KRW', payment: '자동이체', memo: '보험료', month: 11, major: '보험', minor: '종합보험_아이', author: '남편' }
+      ];
+    }
+
+    function createInitialState() {
+      return {
+        currentYear: 2026,
+        role: '남편',
+        years: {
+          2026: {
+            transactions: createSample2026Transactions(),
+            notes: {
+              1: '', 2: '', 3: '', 4: '', 5: '', 6: '',
+              7: '가계부 앱 시작',
+              8: '여름 휴가비 지원',
+              9: '출산축하금 50만, 추석 50만',
+              10: '',
+              11: '세희 백일',
+              12: ''
+            }
+          }
+        },
+        rules: createDefaultRules()
+      };
+    }
+
+    // ==================== STATE & STORAGE ====================
+    const STORAGE_KEY = 'our_family_ledger_v3';
+    let appState = createInitialState();
+    let monthlyChartInstance = null;
+    let categoryChartInstance = null;
+    let currentAutoSuggestion = null;
+
+    // ==================== FIREBASE + ROOM CONFIG ====================
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAHkz3L3aYcC8NiPiY9MnrXCrvxUXERK-Y",
+      authDomain: "household-account-book-89b96.firebaseapp.com",
+      projectId: "household-account-book-89b96",
+      storageBucket: "household-account-book-89b96.firebasestorage.app",
+      messagingSenderId: "468563586138",
+      appId: "1:468563586138:web:5f69766b1cf2ebeff2fc63",
+      measurementId: "G-7Z1Q5B1SX3"
+    };
+
+    const FAMILY_ROOM_CODE = '우리집2026'; // 부부가 같은 코드 사용
+    const ROOM_STORAGE_KEY = `${STORAGE_KEY}_${FAMILY_ROOM_CODE}`;
+
+    let db = null;
+    let isApplyingRemote = false;
+
+    function getLedgerDocRef(firestoreModule) {
+      const { doc } = firestoreModule;
+      return doc(db, 'families', FAMILY_ROOM_CODE, 'ledger', 'main');
+    }
+
+    async function initStorage() {
+      try {
+        const saved = localStorage.getItem(ROOM_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && parsed.years) appState = parsed;
+        }
+      } catch (e) {
+        console.warn('localStorage load failed:', e);
+      }
+
+      try {
+        const { initializeApp } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js');
+        const { getAuth, signInAnonymously } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js');
+        const firestoreModule = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+        const { getFirestore, getDoc, setDoc, onSnapshot } = firestoreModule;
+
+        const app = initializeApp(FIREBASE_CONFIG);
+        const auth = getAuth(app);
+        db = getFirestore(app);
+
+        await signInAnonymously(auth);
+
+        const docRef = getLedgerDocRef(firestoreModule);
+        const existing = await getDoc(docRef);
+        if (!existing.exists()) {
+          await setDoc(docRef, appState);
+        }
+
+        document.getElementById('sync-status-text').textContent = `실시간 공유 중 (${FAMILY_ROOM_CODE})`;
+        document.getElementById('sync-dot').className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+
+        onSnapshot(docRef, (snap) => {
+          if (!snap.exists()) return;
+          const remoteData = snap.data();
+          if (remoteData && remoteData.years) {
+            isApplyingRemote = true;
+            // 남편/아내, 보고 있는 연도는 기기별로 유지
+            appState = { ...remoteData, role: appState.role, currentYear: appState.currentYear };
+            localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(appState));
+            renderAll();
+            isApplyingRemote = false;
+          }
+        }, (err) => {
+          console.warn('Firestore snapshot error:', err);
+          document.getElementById('sync-status-text').textContent = '로컬 모드로 작동 중';
+        });
+      } catch (err) {
+        console.warn('Firebase init fallback to localStorage:', err);
+        document.getElementById('sync-status-text').textContent = '로컬 모드로 작동 중';
+      }
+    }
+
+    async function persistState() {
+      try {
+        localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        console.warn('localStorage save failed:', e);
+      }
+
+      if (db && !isApplyingRemote) {
+        try {
+          const firestoreModule = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+          const { setDoc } = firestoreModule;
+          await setDoc(getLedgerDocRef(firestoreModule), appState);
+          return true;
+        } catch (e) {
+          console.warn('Firestore save error:', e);
+        }
+      }
+      return false;
+    }
+
+    // ==================== HELPERS ====================
+    const fmtKRW = (num) => {
+      const n = Math.round(Number(num) || 0);
+      return '₩' + n.toLocaleString('ko-KR');
+    };
+    const fmtNum = (num) => {
+      const n = Math.round(Number(num) || 0);
+      return n === 0 ? '-' : n.toLocaleString('ko-KR');
+    };
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-slate-900 text-white'
+      };
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 transition-all transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      requestAnimationFrame(() => {
+        el.classList.remove('translate-y-2', 'opacity-0');
+      });
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    function getCurrentYearData() {
+      const y = appState.currentYear;
+      if (!appState.years[y]) {
+        appState.years[y] = { transactions: [], notes: { 1:'',2:'',3:'',4:'',5:'',6:'',7:'',8:'',9:'',10:'',11:'',12:'' } };
+      }
+      return appState.years[y];
+    }
+
+    // ==================== UI NAVIGATION & CONTROLS ====================
+    window.switchTab = function(tab) {
+      ['dashboard', 'transactions', 'rules'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tab) {
+          btn.classList.add('border-blue-600', 'text-blue-600');
+          btn.classList.remove('border-transparent', 'text-slate-500');
+        } else {
+          btn.classList.remove('border-blue-600', 'text-blue-600');
+          btn.classList.add('border-transparent', 'text-slate-500');
+        }
+      });
+      if (tab === 'dashboard') renderDashboard();
+      if (tab === 'transactions') renderTransactions();
+      if (tab === 'rules') renderRules();
+    };
+
+    window.setRole = function(role) {
+      appState.role = role;
+      const hBtn = document.getElementById('role-husband');
+      const wBtn = document.getElementById('role-wife');
+      const mBtn = document.getElementById('profile-btn-mobile');
+      if (role === '남편') {
+        hBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all bg-white text-blue-700 shadow-sm';
+        wBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900';
+        mBtn.innerHTML = '<span>👨 남편</span>';
+        mBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors bg-blue-50 text-blue-700 border-blue-200';
+      } else {
+        wBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all bg-white text-rose-600 shadow-sm';
+        hBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900';
+        mBtn.innerHTML = '<span>👩 아내</span>';
+        mBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors bg-rose-50 text-rose-600 border-rose-200';
+      }
+      persistState();
+      showToast(`작성 프로필이 '${role}'(으)로 전환되었습니다.`, 'info');
+    };
+
+    window.toggleProfile = function() {
+      setRole(appState.role === '남편' ? '아내' : '남편');
+    };
+
+    function renderYearSelect() {
+      const select = document.getElementById('year-select');
+      const years = Object.keys(appState.years).map(Number).sort((a, b) => a - b);
+      select.innerHTML = years.map(y => `<option value="${y}" ${y === appState.currentYear ? 'selected' : ''}>${y}년</option>`).join('');
+      document.getElementById('chart-year-label').textContent = `${appState.currentYear}년`;
+      document.getElementById('upload-target-year').textContent = `${appState.currentYear}년`;
+    }
+
+    window.changeYear = function(y) {
+      appState.currentYear = Number(y);
+      persistState();
+      renderAll();
+      showToast(`${appState.currentYear}년 가계부로 전환되었습니다.`, 'info');
+    };
+
+    window.openAddYearModal = function() {
+      const maxYear = Math.max(...Object.keys(appState.years).map(Number));
+      document.getElementById('new-year-input').value = maxYear + 1;
+      document.getElementById('modal-add-year').classList.remove('hidden');
+    };
+
+    window.confirmAddYear = function() {
+      const y = Number(document.getElementById('new-year-input').value);
+      if (!y || y < 2000 || y > 2100) {
+        showToast('올바른 연도를 입력해주세요.', 'error');
+        return;
+      }
+      if (!appState.years[y]) {
+        appState.years[y] = {
+          transactions: [],
+          notes: { 1:'',2:'',3:'',4:'',5:'',6:'',7:'',8:'',9:'',10:'',11:'',12:'' }
+        };
+      }
+      appState.currentYear = y;
+      closeModal('modal-add-year');
+      persistState();
+      renderAll();
+      showToast(`${y}년 가계부가 추가되었습니다!`, 'success');
+    };
+
+    window.closeModal = function(id) {
+      document.getElementById(id).classList.add('hidden');
+    };
+
+    // ==================== DASHBOARD RENDERING ====================
+    // 엑셀 K열·L열 LOOKUP+SEARCH 수식과 동일한 규칙으로 대분류/소분류 재계산 (아래쪽 행 우선)
+    function resolveCategoryLikeExcel(t) {
+      if (t.type === '이체') return { major: '[이체 제외]', minor: '[이체 제외]' };
+      if (t.manualCategory && (t.major || t.minor)) {
+        return { major: t.major || '', minor: t.minor || '' };
+      }
+      const merchant = String(t.merchant || '');
+      const memo = String(t.memo || '');
+      if (!merchant) return { major: t.major || '', minor: t.minor || '' };
+
+      if (t.type === '수입' && t.appMajor === '경조/선물') {
+        const min = t.appMinor === '상품권' ? '기타(상품권)' : (t.appMinor === '현금' ? '기타' : (t.minor || '기타'));
+        return { major: '기타', minor: min };
+      }
+
+      const hay = (merchant + ' ' + memo).toLowerCase();
+      const rules = appState.rules || [];
+      let matched = null;
+      // 엑셀 LOOKUP(2, 1/(...)) 는 아래쪽(뒤쪽) 행을 우선 반환
+      for (let i = rules.length - 1; i >= 0; i--) {
+        const r = rules[i];
+        const kw = String(r && r.keyword || '').trim().toLowerCase();
+        if (kw && hay.includes(kw)) {
+          matched = r;
+          break;
+        }
+      }
+
+      const major = matched && matched.major ? matched.major : (t.type === '수입' ? '기타' : '생활비');
+      const minor = matched && matched.minor ? matched.minor : '기타';
+      return { major, minor };
+    }
+
+    function renderDashboard() {
+      const data = getCurrentYearData();
+      const txs = data.transactions || [];
+      document.getElementById('tx-count-badge').textContent = txs.length;
+
+      let totalIncome = 0;
+      let totalExpense = 0;
+      const monthlyIncome = Array(12).fill(0);
+      const monthlyExpense = Array(12).fill(0);
+      const catExpenseTotals = {};
+      const activeMonthsSet = new Set();
+
+      // Income Matrix (엑셀 대시보드 R10~R15와 동일한 구분)
+      const incomeRows = [
+        { major: '남편', minor: '급여' },
+        { major: '남편', minor: '급여외' },
+        { major: '아내', minor: '급여' },
+        { major: '아내', minor: '급여외' },
+        { major: '기타', minor: '기타' },
+        { major: '기타', minor: '기타(상품권)' }
+      ];
+      const incMatrix = {};
+      incomeRows.forEach(r => incMatrix[`${r.major}|${r.minor}`] = Array(12).fill(0));
+
+      // Expense Matrix: { '식비': [12], ... }
+      const expMajors = Object.keys(EXPENSE_MASTER);
+      const expMatrix = {};
+      expMajors.forEach(m => expMatrix[m] = Array(12).fill(0));
+
+      txs.forEach(t => {
+        const dateParts = t.date ? String(t.date).split('-') : [];
+        const mIdx = (dateParts.length >= 2 ? Number(dateParts[1]) : Number(t.month)) - 1;
+        if (isNaN(mIdx) || mIdx < 0 || mIdx > 11) return;
+        const amt = Number(t.amount) || 0;
+        const resolved = resolveCategoryLikeExcel(t);
+
+        if (t.type === '수입') {
+          let matchedKey = null;
+          if ((resolved.major === '남편' || resolved.major === '아내') && (resolved.minor === '급여' || resolved.minor === '급여외')) {
+            matchedKey = `${resolved.major}|${resolved.minor}`;
+          } else if (resolved.minor === '기타(상품권)') {
+            matchedKey = '기타|기타(상품권)';
+          } else if (resolved.minor === '기타') {
+            matchedKey = '기타|기타';
+          }
+
+          if (matchedKey && incMatrix[matchedKey]) {
+            incMatrix[matchedKey][mIdx] += amt;
+            totalIncome += amt;
+            monthlyIncome[mIdx] += amt;
+            activeMonthsSet.add(mIdx);
+          }
+        } else if (t.type === '지출') {
+          const expAmt = Math.abs(amt);
+          const majorKey = expMatrix[resolved.major] ? resolved.major : null;
+          if (majorKey) {
+            totalExpense += expAmt;
+            monthlyExpense[mIdx] += expAmt;
+            activeMonthsSet.add(mIdx);
+            expMatrix[majorKey][mIdx] += expAmt;
+            catExpenseTotals[majorKey] = (catExpenseTotals[majorKey] || 0) + expAmt;
+          }
+        }
+      });
+
+      const net = totalIncome - totalExpense;
+      const saveRate = totalIncome > 0 ? Math.round((net / totalIncome) * 100) : 0;
+      const activeCount = Math.max(1, activeMonthsSet.size);
+      const avgExpense = totalExpense / activeCount;
+
+      let topCat = '-';
+      let topCatAmt = 0;
+      Object.entries(catExpenseTotals).forEach(([k, v]) => {
+        if (v > topCatAmt) { topCat = k; topCatAmt = v; }
+      });
+      const topCatPct = totalExpense > 0 ? Math.round((topCatAmt / totalExpense) * 100) : 0;
+
+      // Update KPI Cards
+      document.getElementById('kpi-income').textContent = fmtKRW(totalIncome);
+      document.getElementById('kpi-expense').textContent = fmtKRW(totalExpense);
+      const netEl = document.getElementById('kpi-net');
+      netEl.textContent = fmtKRW(net);
+      netEl.className = `text-xl font-bold tabular-nums ${net >= 0 ? 'text-emerald-600' : 'text-rose-600'}`;
+      document.getElementById('kpi-net-rate').textContent = `저축률 ${saveRate}%`;
+      document.getElementById('kpi-avg-expense').textContent = fmtKRW(avgExpense);
+      document.getElementById('kpi-active-months').textContent = `기록된 ${activeMonthsSet.size}개월 평균`;
+      document.getElementById('kpi-top-cat').textContent = topCat;
+      document.getElementById('kpi-top-cat-amt').textContent = `${fmtKRW(topCatAmt)} (${topCatPct}%)`;
+
+      // Render Income Table
+      const incTbody = document.getElementById('income-table-body');
+      incTbody.innerHTML = incomeRows.map(r => {
+        const arr = incMatrix[`${r.major}|${r.minor}`];
+        const sum = arr.reduce((a, b) => a + b, 0);
+        return `
+          <tr class="hover:bg-slate-50/80">
+            <td class="px-4 py-2.5 sticky left-0 bg-white font-medium text-slate-700 border-r border-slate-100 whitespace-nowrap">
+              <span class="text-xs text-slate-400 mr-1">${r.major}</span>${r.minor}
+            </td>
+            ${arr.map(v => `<td class="px-3 py-2.5 text-right text-slate-600">${fmtNum(v)}</td>`).join('')}
+            <td class="px-4 py-2.5 text-right font-semibold text-blue-700 bg-blue-50/30">${fmtNum(sum)}</td>
+          </tr>
+        `;
+      }).join('') + `
+        <tr class="bg-blue-50/60 font-bold text-blue-900 border-t-2 border-blue-100">
+          <td class="px-4 py-3 sticky left-0 bg-blue-50 border-r border-blue-100">월별 총 수입</td>
+          ${monthlyIncome.map(v => `<td class="px-3 py-3 text-right">${fmtNum(v)}</td>`).join('')}
+          <td class="px-4 py-3 text-right text-blue-800">${fmtKRW(totalIncome)}</td>
+        </tr>
+      `;
+
+      // Render Expense Table
+      const expTbody = document.getElementById('expense-table-body');
+      let expRowsHtml = '';
+      Object.entries(EXPENSE_GROUPS).forEach(([groupName, majors]) => {
+        majors.forEach((maj, idx) => {
+          const arr = expMatrix[maj] || Array(12).fill(0);
+          const sum = arr.reduce((a, b) => a + b, 0);
+          const groupCell = idx === 0
+            ? `<td rowspan="${majors.length}" class="px-3 py-2.5 text-center font-semibold text-xs ${groupName === '변동지출' ? 'bg-slate-50 text-slate-700' : 'bg-indigo-50/50 text-indigo-700'} border-r border-slate-200 align-middle whitespace-nowrap">${groupName}</td>`
+            : '';
+          expRowsHtml += `
+            <tr class="hover:bg-slate-50/80">
+              ${groupCell}
+              <td class="px-4 py-2.5 sticky left-0 bg-white font-medium text-slate-700 border-r border-slate-100 whitespace-nowrap">${maj}</td>
+              ${arr.map(v => `<td class="px-3 py-2.5 text-right text-slate-600">${fmtNum(v)}</td>`).join('')}
+              <td class="px-4 py-2.5 text-right font-semibold text-rose-700 bg-rose-50/30">${fmtNum(sum)}</td>
+            </tr>
+          `;
+        });
+      });
+      expTbody.innerHTML = expRowsHtml + `
+        <tr class="bg-rose-50/60 font-bold text-rose-900 border-t-2 border-rose-100">
+          <td colspan="2" class="px-4 py-3 sticky left-0 bg-rose-50 border-r border-rose-100 text-center">월별 총 지출</td>
+          ${monthlyExpense.map(v => `<td class="px-3 py-3 text-right">${fmtNum(v)}</td>`).join('')}
+          <td class="px-4 py-3 text-right text-rose-800">${fmtKRW(totalExpense)}</td>
+        </tr>
+      `;
+
+      // Render Monthly Notes Grid
+      const notesGrid = document.getElementById('monthly-notes-grid');
+      const notes = data.notes || {};
+      notesGrid.innerHTML = Array.from({ length: 12 }, (_, i) => {
+        const m = i + 1;
+        const val = (notes[m] || '').replace(/"/g, '&quot;');
+        return `
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 focus-within:border-amber-400 focus-within:bg-white transition-colors">
+            <div class="text-xs font-bold text-slate-500 mb-1">${m}월 비고 / 일정</div>
+            <input type="text" value="${val}" onchange="updateMonthNote(${m}, this.value)" placeholder="예: 출산축하금, 추석 등" class="w-full bg-transparent text-sm text-slate-800 focus:outline-none" />
+          </div>
+        `;
+      }).join('');
+
+      // Render Charts
+      renderCharts(monthlyIncome, monthlyExpense, catExpenseTotals);
+    }
+
+    window.updateMonthNote = function(month, val) {
+      const data = getCurrentYearData();
+      if (!data.notes) data.notes = {};
+      data.notes[month] = val.trim();
+      persistState();
+      showToast(`${month}월 비고가 저장되었습니다.`, 'success');
+    };
+
+    function renderCharts(monthlyIncome, monthlyExpense, catExpenseTotals) {
+      const labels = Array.from({ length: 12 }, (_, i) => `${i + 1}월`);
+      const monthlyNet = monthlyIncome.map((inc, i) => inc - monthlyExpense[i]);
+
+      const ctx1 = document.getElementById('monthlyChart').getContext('2d');
+      if (monthlyChartInstance) monthlyChartInstance.destroy();
+      monthlyChartInstance = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: '수입', data: monthlyIncome, backgroundColor: 'rgba(37, 99, 235, 0.8)', borderRadius: 6, order: 2 },
+            { label: '지출', data: monthlyExpense, backgroundColor: 'rgba(225, 29, 72, 0.8)', borderRadius: 6, order: 3 },
+            { label: '순수지', data: monthlyNet, type: 'line', borderColor: '#10b981', backgroundColor: '#10b981', borderWidth: 2.5, tension: 0.35, pointRadius: 4, order: 1 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${fmtKRW(ctx.raw)}`
+              }
+            }
+          },
+          scales: {
+            y: {
+              ticks: {
+                callback: (v) => (v / 10000).toLocaleString('ko-KR') + '만'
+              }
+            }
+          }
+        }
+      });
+
+      const ctx2 = document.getElementById('categoryChart').getContext('2d');
+      if (categoryChartInstance) categoryChartInstance.destroy();
+      const sortedCats = Object.entries(catExpenseTotals).sort((a, b) => b[1] - a[1]);
+      categoryChartInstance = new Chart(ctx2, {
+        type: 'doughnut',
+        data: {
+          labels: sortedCats.length ? sortedCats.map(c => c[0]) : ['지출 없음'],
+          datasets: [{
+            data: sortedCats.length ? sortedCats.map(c => c[1]) : [1],
+            backgroundColor: sortedCats.length ? CHART_COLORS : ['#e2e8f0'],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => sortedCats.length ? `${ctx.label}: ${fmtKRW(ctx.raw)}` : '데이터 없음'
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // ==================== TRANSACTIONS RENDERING & CRUD ====================
+    function populateFilterCategories() {
+      const select = document.getElementById('filter-category');
+      const cur = select.value;
+      const allMajors = [...new Set([...Object.keys(INCOME_MASTER), ...Object.keys(EXPENSE_MASTER)])];
+      select.innerHTML = `<option value="all">전체 대분류</option>` + allMajors.map(m => `<option value="${m}">${m}</option>`).join('');
+      if (allMajors.includes(cur)) select.value = cur;
+    }
+
+    window.renderTransactions = function() {
+      const data = getCurrentYearData();
+      const fMonth = document.getElementById('filter-month').value;
+      const fType = document.getElementById('filter-type').value;
+      const fCat = document.getElementById('filter-category').value;
+      const fSearch = document.getElementById('filter-search').value.trim().toLowerCase();
+      const excludeTransfer = document.getElementById('toggle-exclude-transfer').checked;
+
+      let list = [...(data.transactions || [])];
+
+      list = list.filter(t => {
+        if (excludeTransfer && t.type === '이체') return false;
+        if (fMonth !== 'all' && String(t.month) !== fMonth) return false;
+        if (fType !== 'all' && t.type !== fType) return false;
+        if (fCat !== 'all' && t.major !== fCat) return false;
+        if (fSearch) {
+          const hay = `${t.merchant || ''} ${t.memo || ''} ${t.payment || ''} ${t.major || ''} ${t.minor || ''}`.toLowerCase();
+          if (!hay.includes(fSearch)) return false;
+        }
+        return true;
+      });
+
+      list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+      let sumInc = 0, sumExp = 0;
+      list.forEach(t => {
+        if (t.type === '수입') sumInc += Number(t.amount) || 0;
+        if (t.type === '지출') sumExp += Number(t.amount) || 0;
+      });
+
+      document.getElementById('tx-filtered-count').textContent = list.length;
+      document.getElementById('tx-filtered-income').textContent = fmtKRW(sumInc);
+      document.getElementById('tx-filtered-expense').textContent = fmtKRW(sumExp);
+
+      const tbody = document.getElementById('tx-table-body');
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-12 text-center text-slate-400">조건에 맞는 가계부 내역이 없습니다.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(t => {
+        const badgeCls = t.type === '수입'
+          ? 'bg-blue-50 text-blue-700 border-blue-200'
+          : t.type === '지출'
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-slate-100 text-slate-600 border-slate-200';
+        const amtCls = t.type === '수입' ? 'text-blue-600' : t.type === '지출' ? 'text-rose-600' : 'text-slate-500';
+        const authorBadge = t.author === '아내'
+          ? '<span class="px-2 py-0.5 rounded-full text-xs bg-rose-50 text-rose-600 font-medium">아내</span>'
+          : '<span class="px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-600 font-medium">남편</span>';
+
+        return `
+          <tr class="hover:bg-slate-50/90 transition-colors">
+            <td class="px-4 py-3 whitespace-nowrap text-slate-600 tabular-nums text-xs">${t.date || ''}</td>
+            <td class="px-3 py-3 whitespace-nowrap"><span class="px-2 py-0.5 text-xs font-semibold rounded-full border ${badgeCls}">${t.type}</span></td>
+            <td class="px-3 py-3 whitespace-nowrap font-medium text-slate-800">${t.major || '-'}</td>
+            <td class="px-3 py-3 whitespace-nowrap text-slate-600">${t.minor || '-'}</td>
+            <td class="px-3 py-3 font-medium text-slate-900">${t.merchant || ''}</td>
+            <td class="px-3 py-3 text-right font-bold tabular-nums whitespace-nowrap ${amtCls}">${t.type === '지출' ? (Number(t.amount) < 0 ? '+' + fmtKRW(Math.abs(t.amount)) : '-' + fmtKRW(t.amount)) : fmtKRW(t.amount)}</td>
+            <td class="px-3 py-3 whitespace-nowrap text-slate-500 text-xs">${t.payment || '-'}</td>
+            <td class="px-3 py-3 text-slate-500 text-xs">${t.memo || ''}</td>
+            <td class="px-3 py-3 text-center whitespace-nowrap">${authorBadge}</td>
+            <td class="px-3 py-3 text-center whitespace-nowrap">
+              <div class="inline-flex items-center gap-1">
+                <button onclick="openTxModal('${t.id}')" class="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="수정">
+                  <i data-lucide="pencil" class="w-4 h-4"></i>
+                </button>
+                <button onclick="deleteTransaction('${t.id}')" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" title="삭제">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      lucide.createIcons();
+    };
+
+    window.updateTxCategoryOptions = function() {
+      const type = document.getElementById('tx-type').value;
+      const majorSel = document.getElementById('tx-cat-major');
+      const master = type === '수입' ? INCOME_MASTER : EXPENSE_MASTER;
+      majorSel.innerHTML = Object.keys(master).map(m => `<option value="${m}">${m}</option>`).join('');
+      updateTxSubCategoryOptions();
+    };
+
+    window.updateTxSubCategoryOptions = function() {
+      const type = document.getElementById('tx-type').value;
+      const major = document.getElementById('tx-cat-major').value;
+      const minorSel = document.getElementById('tx-cat-minor');
+      const master = type === '수입' ? INCOME_MASTER : EXPENSE_MASTER;
+      const subs = master[major] || ['기타'];
+      minorSel.innerHTML = subs.map(s => `<option value="${s}">${s}</option>`).join('');
+    };
+
+    window.suggestCategoryByKeyword = function() {
+      const text = `${document.getElementById('tx-merchant').value} ${document.getElementById('tx-memo').value}`.toLowerCase();
+      const hintBox = document.getElementById('tx-auto-hint');
+      const rule = (appState.rules || []).find(r => r.keyword && text.includes(r.keyword.toLowerCase()));
+      if (rule) {
+        currentAutoSuggestion = rule;
+        document.getElementById('tx-auto-hint-text').textContent = `자동분류 추천: [${rule.type}] ${rule.major} > ${rule.minor} (키워드: ${rule.keyword})`;
+        hintBox.classList.remove('hidden');
+      } else {
+        currentAutoSuggestion = null;
+        hintBox.classList.add('hidden');
+      }
+    };
+
+    window.applyAutoSuggestion = function() {
+      if (!currentAutoSuggestion) return;
+      document.getElementById('tx-type').value = currentAutoSuggestion.type;
+      updateTxCategoryOptions();
+      document.getElementById('tx-cat-major').value = currentAutoSuggestion.major;
+      updateTxSubCategoryOptions();
+      document.getElementById('tx-cat-minor').value = currentAutoSuggestion.minor;
+      document.getElementById('tx-auto-hint').classList.add('hidden');
+    };
+
+    window.openTxModal = function(id = null) {
+      document.getElementById('tx-auto-hint').classList.add('hidden');
+      const data = getCurrentYearData();
+      if (id) {
+        const tx = data.transactions.find(t => t.id === id);
+        if (!tx) return;
+        document.getElementById('modal-tx-title').textContent = '내역 수정';
+        document.getElementById('tx-id').value = tx.id;
+        document.getElementById('tx-date').value = tx.date;
+        document.getElementById('tx-type').value = tx.type;
+        updateTxCategoryOptions();
+        document.getElementById('tx-cat-major').value = tx.major;
+        updateTxSubCategoryOptions();
+        document.getElementById('tx-cat-minor').value = tx.minor;
+        document.getElementById('tx-merchant').value = tx.merchant;
+        document.getElementById('tx-amount').value = tx.amount;
+        document.getElementById('tx-payment').value = tx.payment || '';
+        document.getElementById('tx-memo').value = tx.memo || '';
+      } else {
+        document.getElementById('modal-tx-title').textContent = '새 내역 추가';
+        document.getElementById('tx-id').value = '';
+        const today = `${appState.currentYear}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+        document.getElementById('tx-date').value = today;
+        document.getElementById('tx-type').value = '지출';
+        updateTxCategoryOptions();
+        document.getElementById('tx-merchant').value = '';
+        document.getElementById('tx-amount').value = '';
+        document.getElementById('tx-payment').value = '';
+        document.getElementById('tx-memo').value = '';
+      }
+      document.getElementById('modal-tx').classList.remove('hidden');
+    };
+
+    window.saveTransaction = function(e) {
+      e.preventDefault();
+      const id = document.getElementById('tx-id').value;
+      const date = document.getElementById('tx-date').value;
+      const month = Number(date.split('-')[1]) || 1;
+      const typeVal = document.getElementById('tx-type').value;
+      const majorVal = document.getElementById('tx-cat-major').value;
+      const minorVal = document.getElementById('tx-cat-minor').value;
+      let appMajorVal = '';
+      let appMinorVal = '';
+      if (typeVal === '수입' && majorVal === '기타') {
+        appMajorVal = '경조/선물';
+        appMinorVal = minorVal === '기타(상품권)' ? '상품권' : '현금';
+      }
+
+      const txObj = {
+        id: id || 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        date,
+        type: typeVal,
+        appMajor: appMajorVal,
+        appMinor: appMinorVal,
+        major: majorVal,
+        minor: minorVal,
+        manualCategory: true,
+        merchant: document.getElementById('tx-merchant').value.trim(),
+        amount: Number(document.getElementById('tx-amount').value) || 0,
+        currency: 'KRW',
+        payment: document.getElementById('tx-payment').value.trim(),
+        memo: document.getElementById('tx-memo').value.trim(),
+        month,
+        author: appState.role
+      };
+
+      const data = getCurrentYearData();
+      if (id) {
+        const idx = data.transactions.findIndex(t => t.id === id);
+        if (idx >= 0) data.transactions[idx] = { ...data.transactions[idx], ...txObj };
+        showToast('내역이 수정되었습니다.', 'success');
+      } else {
+        data.transactions.push(txObj);
+        showToast('새 내역이 추가되었습니다.', 'success');
+      }
+
+      closeModal('modal-tx');
+      persistState();
+      renderAll();
+    };
+
+    window.deleteTransaction = function(id) {
+      const data = getCurrentYearData();
+      data.transactions = data.transactions.filter(t => t.id !== id);
+      persistState();
+      renderAll();
+      showToast('내역이 삭제되었습니다.', 'info');
+    };
+
+    // ==================== RULES RENDERING & CRUD ====================
+    function renderRules() {
+      const tbody = document.getElementById('rules-table-body');
+      const rules = appState.rules || [];
+      if (!rules.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">등록된 자동분류 규칙이 없습니다.</td></tr>`;
+      } else {
+        tbody.innerHTML = rules.map(r => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-semibold text-slate-900">${r.keyword}</td>
+            <td class="px-4 py-3"><span class="px-2 py-0.5 text-xs font-semibold rounded-full ${r.type === '수입' ? 'bg-blue-50 text-blue-700' : 'bg-rose-50 text-rose-700'}">${r.type}</span></td>
+            <td class="px-4 py-3 text-slate-700">${r.major}</td>
+            <td class="px-4 py-3 text-slate-600">${r.minor}</td>
+            <td class="px-4 py-3 text-center whitespace-nowrap">
+              <button onclick="openRuleModal('${r.id}')" class="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+              <button onclick="deleteRule('${r.id}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      // Render Master Reference
+      const masterDiv = document.getElementById('category-master-list');
+      let html = `<div class="font-bold text-blue-700 mb-1">수입 대분류 (3개)</div>`;
+      Object.entries(INCOME_MASTER).forEach(([maj, subs]) => {
+        html += `<div class="bg-blue-50/60 p-2 rounded-lg"><strong class="text-slate-800">${maj}:</strong> <span class="text-slate-600">${subs.join(', ')}</span></div>`;
+      });
+      html += `<div class="font-bold text-rose-700 pt-2 mb-1">지출 대분류 (12개)</div>`;
+      Object.entries(EXPENSE_MASTER).forEach(([maj, subs]) => {
+        html += `<div class="bg-slate-50 p-2 rounded-lg border border-slate-100"><strong class="text-slate-800">${maj}:</strong> <span class="text-slate-600">${subs.join(', ')}</span></div>`;
+      });
+      masterDiv.innerHTML = html;
+      lucide.createIcons();
+    }
+
+    window.updateRuleMajorOptions = function() {
+      const type = document.getElementById('rule-type').value;
+      const master = type === '수입' ? INCOME_MASTER : EXPENSE_MASTER;
+      document.getElementById('rule-major').innerHTML = Object.keys(master).map(m => `<option value="${m}">${m}</option>`).join('');
+      updateRuleMinorOptions();
+    };
+
+    window.updateRuleMinorOptions = function() {
+      const type = document.getElementById('rule-type').value;
+      const maj = document.getElementById('rule-major').value;
+      const master = type === '수입' ? INCOME_MASTER : EXPENSE_MASTER;
+      document.getElementById('rule-minor').innerHTML = (master[maj] || ['기타']).map(s => `<option value="${s}">${s}</option>`).join('');
+    };
+
+    window.openRuleModal = function(id = null) {
+      if (id) {
+        const r = appState.rules.find(x => x.id === id);
+        if (!r) return;
+        document.getElementById('modal-rule-title').textContent = '규칙 수정';
+        document.getElementById('rule-id').value = r.id;
+        document.getElementById('rule-keyword').value = r.keyword;
+        document.getElementById('rule-type').value = r.type;
+        updateRuleMajorOptions();
+        document.getElementById('rule-major').value = r.major;
+        updateRuleMinorOptions();
+        document.getElementById('rule-minor').value = r.minor;
+      } else {
+        document.getElementById('modal-rule-title').textContent = '자동분류 규칙 추가';
+        document.getElementById('rule-id').value = '';
+        document.getElementById('rule-keyword').value = '';
+        document.getElementById('rule-type').value = '지출';
+        updateRuleMajorOptions();
+      }
+      document.getElementById('modal-rule').classList.remove('hidden');
+    };
+
+    window.saveRule = function(e) {
+      e.preventDefault();
+      const id = document.getElementById('rule-id').value;
+      const ruleObj = {
+        id: id || 'r_' + Date.now(),
+        keyword: document.getElementById('rule-keyword').value.trim(),
+        type: document.getElementById('rule-type').value,
+        major: document.getElementById('rule-major').value,
+        minor: document.getElementById('rule-minor').value
+      };
+      if (id) {
+        const idx = appState.rules.findIndex(x => x.id === id);
+        if (idx >= 0) appState.rules[idx] = ruleObj;
+      } else {
+        appState.rules.push(ruleObj);
+      }
+      closeModal('modal-rule');
+      persistState();
+      renderRules();
+      showToast('자동분류 규칙이 저장되었습니다.', 'success');
+    };
+
+    window.deleteRule = function(id) {
+      appState.rules = appState.rules.filter(x => x.id !== id);
+      persistState();
+      renderRules();
+      showToast('규칙이 삭제되었습니다.', 'info');
+    };
+
+    // ==================== EXCEL UPLOAD & DOWNLOAD (SheetJS) ====================
+    window.openExcelUploadModal = function() {
+      document.getElementById('upload-target-year').textContent = `${appState.currentYear}년`;
+      document.getElementById('excel-file-input').value = '';
+      document.getElementById('modal-excel-upload').classList.remove('hidden');
+    };
+
+    function normalizeExcelDate(val) {
+      if (!val) return '';
+      if (typeof val === 'number') {
+        const d = XLSX.SSF.parse_date_code(val);
+        if (d) {
+          return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+        }
+      }
+      const s = String(val).trim();
+      const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+      if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+      return s.slice(0, 10);
+    }
+
+    window.handleExcelUpload = function() {
+      const fileInput = document.getElementById('excel-file-input');
+      const file = fileInput.files[0];
+      if (!file) {
+        showToast('업로드할 엑셀 파일을 선택해주세요.', 'error');
+        return;
+      }
+      const mode = document.querySelector('input[name="upload-mode"]:checked').value;
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const wb = XLSX.read(data, { type: 'array', cellDates: true });
+          const yearData = getCurrentYearData();
+          let importedTx = 0;
+          let importedRules = 0;
+
+          if (wb.Sheets['가계부_내역입력']) {
+            const rows = XLSX.utils.sheet_to_json(wb.Sheets['가계부_내역입력'], { defval: '', range: 3 });
+            const parsedTxs = rows.map((r, i) => {
+              const rawDate = r['날짜'] instanceof Date
+                ? `${r['날짜'].getFullYear()}-${String(r['날짜'].getMonth() + 1).padStart(2, '0')}-${String(r['날짜'].getDate()).padStart(2, '0')}`
+                : normalizeExcelDate(r['날짜']);
+              const monthMatch = String(r['월'] || '').match(/\d+/);
+              const month = monthMatch
+                ? Number(monthMatch[0])
+                : (rawDate.includes('-') ? Number(rawDate.split('-')[1]) : 1);
+
+              const customMajor = String(r['맞춤 대분류'] || r['맞춤대분류'] || '기타').trim();
+              const customMinor = String(r['맞춤 소분류'] || r['맞춤소분류'] || '미분류').trim();
+              let txType = String(r['타입'] || '지출').trim();
+              if (customMajor === '[이체 제외]') txType = '이체';
+
+              const rawAmt = Number(String(r['금액'] ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+              const merchant = String(r['내용 (가맹점명)'] || r['내용(가맹점명)'] || r['내용'] || '').trim();
+              const memo = String(r['메모 (구매품목)'] || r['메모(구매품목)'] || r['메모'] || '').trim();
+
+              return {
+                id: 'xl_' + Date.now() + '_' + i,
+                date: rawDate,
+                type: txType,
+                appMajor: String(r['앱 대분류'] || '').trim(),
+                appMinor: String(r['앱 소분류'] || '').trim(),
+                merchant,
+                amount: txType === '지출' ? -rawAmt : rawAmt,
+                currency: String(r['화폐'] || 'KRW').trim(),
+                payment: String(r['결제수단'] || '').trim(),
+                memo,
+                month,
+                major: customMajor === '[이체 제외]' ? '기타' : customMajor,
+                minor: customMinor === '[이체 제외]' ? '미분류' : customMinor,
+                author: appState.role
+              };
+            }).filter(t => t.merchant || t.amount > 0);
+
+            if (mode === 'overwrite') yearData.transactions = parsedTxs;
+            else yearData.transactions = [...yearData.transactions, ...parsedTxs];
+            importedTx = parsedTxs.length;
+          }
+
+          if (wb.Sheets['자동분류_기준표']) {
+            const ruleRows = XLSX.utils.sheet_to_json(wb.Sheets['자동분류_기준표'], { defval: '', range: 3 });
+            const parsedRules = ruleRows.map((r, i) => ({
+              id: 'xr_' + Date.now() + '_' + i,
+              keyword: String(r['키워드 (가맹점/품목)'] || r['키워드'] || '').trim(),
+              type: String(r['타입'] || '지출').trim() || '지출',
+              major: String(r['대분류'] || r['맞춤 대분류'] || '기타').trim(),
+              minor: String(r['소분류'] || r['맞춤 소분류'] || '미분류').trim()
+            })).filter(r => r.keyword);
+
+            if (parsedRules.length) {
+              if (mode === 'overwrite') appState.rules = parsedRules;
+              else appState.rules = [...appState.rules, ...parsedRules];
+              importedRules = parsedRules.length;
+            }
+          }
+
+          if (wb.Sheets['대시보드_월별결산']) {
+            const dashRows = XLSX.utils.sheet_to_json(wb.Sheets['대시보드_월별결산'], { header: 1, defval: '' });
+            const noteRow = dashRows.find(row => String(row[0] || '').trim() === '비고');
+            if (noteRow) {
+              if (!yearData.notes) yearData.notes = {};
+              for (let m = 1; m <= 12; m++) {
+                const val = String(noteRow[m + 2] || '').trim();
+                if (val) yearData.notes[m] = val;
+              }
+            }
+          }
+
+          closeModal('modal-excel-upload');
+          const saving = persistState();
+          renderAll();
+          showToast('서버에 저장하는 중...', 'info');
+          if (await saving) {
+            showToast(`업로드·동기화 완료! (내역 ${importedTx}건, 규칙 ${importedRules}건)`, 'success');
+          } else {
+            showToast('이 기기에만 저장됐어요. 동기화에 실패했습니다.', 'error');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('엑셀 파일 파싱 중 오류가 발생했습니다.', 'error');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    };
+
+    const COL_LETTERS = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R'];
+
+    const EXPENSE_SUB_ROWS = [
+      ['변동지출', '식비', '배달,외식'], ['변동지출', '식비', '식재료'],
+      ['변동지출', '생활비', '소모품'], ['변동지출', '생활비', '가구/가전'], ['변동지출', '생활비', '생활서비스'], ['변동지출', '생활비', '기타'],
+      ['변동지출', '육아', '교육'], ['변동지출', '육아', '장난감, 체험'], ['변동지출', '육아', '육아용품'],
+      ['변동지출', '건강', '병원'], ['변동지출', '건강', '약국'], ['변동지출', '건강', '운동/건강관리'],
+      ['변동지출', '미용', '미용'],
+      ['변동지출', '쇼핑/문화', '의류'], ['변동지출', '쇼핑/문화', '문화생활'], ['변동지출', '쇼핑/문화', '자기계발'], ['변동지출', '쇼핑/문화', '여행'], ['변동지출', '쇼핑/문화', '경조/선물'],
+      ['변동지출', '차량/교통', '유류비'], ['변동지출', '차량/교통', '주차비'], ['변동지출', '차량/교통', '자동차 유지보수비'], ['변동지출', '차량/교통', '교통비'], ['변동지출', '차량/교통', '택시비'],
+      ['고정지출', '주거비', '아파트 대출금'], ['고정지출', '주거비', '관리비'], ['고정지출', '주거비', '가스비'], ['고정지출', '주거비', '전기세'], ['고정지출', '주거비', '수도세'],
+      ['고정지출', '통신비', '핸드폰_남편'], ['고정지출', '통신비', '핸드폰_아내'], ['고정지출', '통신비', '인터넷/TV'],
+      ['고정지출', '보험', '자동차보험'], ['고정지출', '보험', '화재보험'], ['고정지출', '보험', '종합보험_남편'], ['고정지출', '보험', '종합보험_아내'], ['고정지출', '보험', '종합보험_아이'],
+      ['고정지출', '세금', '국민연금/건강보험'], ['고정지출', '세금', '세금/기타고정비'],
+      ['고정지출', '겟돈', '친가 계']
+    ];
+
+
+    async function injectNativeExcelCharts(xlsxBuffer, year) {
+      const zip = await JSZip.loadAsync(xlsxBuffer);
+      const sheetName = '대시보드_월별결산';
+
+      // Chart 1: 월별 수입 / 지출 / 순수지 묶은 세로 막대형 차트
+      const chart1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:lang val="ko-KR"/><c:roundedCorners val="0"/>
+  <c:chart>
+    <c:title>
+      <c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100" b="1"/></a:pPr><a:r><a:rPr lang="ko-KR" sz="1100" b="1"/><a:t>${year}년 월별 수입 / 지출 / 순수지 추이</a:t></a:r></a:p></c:rich></c:tx>
+      <c:overlay val="0"/>
+    </c:title>
+    <c:plotArea>
+      <c:layout/>
+      <c:barChart>
+        <c:barDir val="col"/>
+        <c:grouping val="clustered"/>
+        <c:ser>
+          <c:idx val="0"/><c:order val="0"/>
+          <c:tx><c:v>수입</c:v></c:tx>
+          <c:spPr><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill></c:spPr>
+          <c:cat><c:strRef><c:f>${sheetName}!$D$8:$O$8</c:f><c:strCache><c:ptCount val="12"/><c:pt idx="0"><c:v>1월</c:v></c:pt><c:pt idx="1"><c:v>2월</c:v></c:pt><c:pt idx="2"><c:v>3월</c:v></c:pt><c:pt idx="3"><c:v>4월</c:v></c:pt><c:pt idx="4"><c:v>5월</c:v></c:pt><c:pt idx="5"><c:v>6월</c:v></c:pt><c:pt idx="6"><c:v>7월</c:v></c:pt><c:pt idx="7"><c:v>8월</c:v></c:pt><c:pt idx="8"><c:v>9월</c:v></c:pt><c:pt idx="9"><c:v>10월</c:v></c:pt><c:pt idx="10"><c:v>11월</c:v></c:pt><c:pt idx="11"><c:v>12월</c:v></c:pt></c:strCache></c:strRef></c:cat>
+          <c:val><c:numRef><c:f>${sheetName}!$D$16:$O$16</c:f></c:numRef></c:val>
+        </c:ser>
+        <c:ser>
+          <c:idx val="1"/><c:order val="1"/>
+          <c:tx><c:v>지출</c:v></c:tx>
+          <c:spPr><a:solidFill><a:srgbClr val="E11D48"/></a:solidFill></c:spPr>
+          <c:cat><c:strRef><c:f>${sheetName}!$D$8:$O$8</c:f><c:strCache><c:ptCount val="12"/><c:pt idx="0"><c:v>1월</c:v></c:pt><c:pt idx="1"><c:v>2월</c:v></c:pt><c:pt idx="2"><c:v>3월</c:v></c:pt><c:pt idx="3"><c:v>4월</c:v></c:pt><c:pt idx="4"><c:v>5월</c:v></c:pt><c:pt idx="5"><c:v>6월</c:v></c:pt><c:pt idx="6"><c:v>7월</c:v></c:pt><c:pt idx="7"><c:v>8월</c:v></c:pt><c:pt idx="8"><c:v>9월</c:v></c:pt><c:pt idx="9"><c:v>10월</c:v></c:pt><c:pt idx="10"><c:v>11월</c:v></c:pt><c:pt idx="11"><c:v>12월</c:v></c:pt></c:strCache></c:strRef></c:cat>
+          <c:val><c:numRef><c:f>${sheetName}!$D$34:$O$34</c:f></c:numRef></c:val>
+        </c:ser>
+        <c:ser>
+          <c:idx val="2"/><c:order val="2"/>
+          <c:tx><c:v>순수지</c:v></c:tx>
+          <c:spPr><a:solidFill><a:srgbClr val="10B981"/></a:solidFill></c:spPr>
+          <c:cat><c:strRef><c:f>${sheetName}!$D$8:$O$8</c:f><c:strCache><c:ptCount val="12"/><c:pt idx="0"><c:v>1월</c:v></c:pt><c:pt idx="1"><c:v>2월</c:v></c:pt><c:pt idx="2"><c:v>3월</c:v></c:pt><c:pt idx="3"><c:v>4월</c:v></c:pt><c:pt idx="4"><c:v>5월</c:v></c:pt><c:pt idx="5"><c:v>6월</c:v></c:pt><c:pt idx="6"><c:v>7월</c:v></c:pt><c:pt idx="7"><c:v>8월</c:v></c:pt><c:pt idx="8"><c:v>9월</c:v></c:pt><c:pt idx="9"><c:v>10월</c:v></c:pt><c:pt idx="10"><c:v>11월</c:v></c:pt><c:pt idx="11"><c:v>12월</c:v></c:pt></c:strCache></c:strRef></c:cat>
+          <c:val><c:numRef><c:f>${sheetName}!$D$17:$O$17</c:f></c:numRef></c:val>
+        </c:ser>
+        <c:axId val="1001"/><c:axId val="1002"/>
+      </c:barChart>
+      <c:catAx>
+        <c:axId val="1001"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="b"/>
+        <c:tickLblPos val="low"/>
+        <c:crossAx val="1002"/>
+        <c:crosses val="autoZero"/>
+        <c:auto val="1"/>
+        <c:lblAlgn val="ctr"/>
+        <c:lblOffset val="100"/>
+        <c:noMultiLvlLbl val="0"/>
+      </c:catAx>
+      <c:valAx>
+        <c:axId val="1002"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="l"/>
+        <c:majorGridlines/>
+        <c:numFmt formatCode="#,##0" sourceLinked="0"/>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="1001"/>
+        <c:crosses val="autoZero"/>
+      </c:valAx>
+    </c:plotArea>
+    <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
+    <c:plotVisOnly val="1"/>
+  </c:chart>
+</c:chartSpace>`;
+
+      // Chart 2: 대분류별 지출 비중 원형 차트
+      const chart2Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:lang val="ko-KR"/>
+  <c:chart>
+    <c:title>
+      <c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100" b="1"/></a:pPr><a:r><a:rPr lang="ko-KR" sz="1100" b="1"/><a:t>대분류별 지출 비중</a:t></a:r></a:p></c:rich></c:tx>
+      <c:overlay val="0"/>
+    </c:title>
+    <c:plotArea>
+      <c:layout/>
+      <c:doughnutChart>
+        <c:varyColors val="1"/>
+        <c:ser>
+          <c:idx val="0"/><c:order val="0"/>
+          <c:tx><c:v>연간 합계</c:v></c:tx>
+          <c:cat><c:strRef><c:f>${sheetName}!$B$22:$B$33</c:f></c:strRef></c:cat>
+          <c:val><c:numRef><c:f>${sheetName}!$P$22:$P$33</c:f></c:numRef></c:val>
+        </c:ser>
+        <c:dLbls>
+          <c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/>
+        </c:dLbls>
+        <c:holeSize val="50"/>
+      </c:doughnutChart>
+    </c:plotArea>
+    <c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>
+    <c:plotVisOnly val="1"/>
+  </c:chart>
+</c:chartSpace>`;
+
+      // Drawing anchoring both charts inside A35:K49 and L35:R49 (0-indexed rows/cols)
+      const drawingXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <xdr:twoCellAnchor>
+    <xdr:from><xdr:col>0</xdr:col><xdr:colOff>63500</xdr:colOff><xdr:row>34</xdr:row><xdr:rowOff>63500</xdr:rowOff></xdr:from>
+    <xdr:to><xdr:col>11</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>49</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+    <xdr:graphicFrame macro="">
+      <xdr:nvGraphicFramePr>
+        <xdr:cNvPr id="2" name="월별 추이 차트"/>
+        <xdr:cNvGraphicFramePr/>
+      </xdr:nvGraphicFramePr>
+      <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+      <a:graphic>
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/>
+        </a:graphicData>
+      </a:graphic>
+    </xdr:graphicFrame>
+    <xdr:clientData/>
+  </xdr:twoCellAnchor>
+  <xdr:twoCellAnchor>
+    <xdr:from><xdr:col>11</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>34</xdr:row><xdr:rowOff>63500</xdr:rowOff></xdr:from>
+    <xdr:to><xdr:col>18</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>49</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+    <xdr:graphicFrame macro="">
+      <xdr:nvGraphicFramePr>
+        <xdr:cNvPr id="3" name="대분류별 지출 비중"/>
+        <xdr:cNvGraphicFramePr/>
+      </xdr:nvGraphicFramePr>
+      <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+      <a:graphic>
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId2"/>
+        </a:graphicData>
+      </a:graphic>
+    </xdr:graphicFrame>
+    <xdr:clientData/>
+  </xdr:twoCellAnchor>
+</xdr:wsDr>`;
+
+      const drawingRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart2.xml"/>
+</Relationships>`;
+
+      zip.file('xl/charts/chart1.xml', chart1Xml);
+      zip.file('xl/charts/chart2.xml', chart2Xml);
+      zip.file('xl/drawings/drawing1.xml', drawingXml);
+      zip.file('xl/drawings/_rels/drawing1.xml.rels', drawingRelsXml);
+
+      // Update xl/worksheets/_rels/sheet1.xml.rels
+      const sheetRelsPath = 'xl/worksheets/_rels/sheet1.xml.rels';
+      let sheetRelsXml = zip.file(sheetRelsPath)
+        ? await zip.file(sheetRelsPath).async('string')
+        : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+      const drawingRelId = 'rIdDrawing1';
+      sheetRelsXml = sheetRelsXml.replace(
+        '</Relationships>',
+        `<Relationship Id="${drawingRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
+      );
+      zip.file(sheetRelsPath, sheetRelsXml);
+
+      // Update xl/worksheets/sheet1.xml to reference the drawing
+      let sheet1Xml = await zip.file('xl/worksheets/sheet1.xml').async('string');
+      sheet1Xml = sheet1Xml.replace('</worksheet>', `<drawing r:id="${drawingRelId}"/></worksheet>`);
+      zip.file('xl/worksheets/sheet1.xml', sheet1Xml);
+
+      // Update [Content_Types].xml
+      let contentTypesXml = await zip.file('[Content_Types].xml').async('string');
+      const overrides = [
+        '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>',
+        '<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>',
+        '<Override PartName="/xl/charts/chart2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>'
+      ].join('');
+      contentTypesXml = contentTypesXml.replace('</Types>', overrides + '</Types>');
+      zip.file('[Content_Types].xml', contentTypesXml);
+
+      return await zip.generateAsync({ type: 'arraybuffer' });
+    }
+
+    window.downloadExcel = async function() {
+      if (!window.ExcelJS) {
+        showToast('ExcelJS 라이브러리를 불러오지 못했습니다.', 'error');
+        return;
+      }
+
+      const y = appState.currentYear;
+      const data = getCurrentYearData();
+      const txs = [...(data.transactions || [])].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      const notes = data.notes || {};
+
+      const wb = new ExcelJS.Workbook();
+      wb.creator = '우리집 공유 가계부';
+      wb.calcProperties = { fullCalcOnLoad: true };
+
+      const FONT_NAME = 'Malgun Gothic';
+      const numFmt = '#,##0;-#,##0;"-"';
+      const pctFmt = '0.0%';
+
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        bottom: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        right: { style: 'thin', color: { argb: 'FFD1D5DB' } }
+      };
+      const mediumBottom = {
+        top: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        bottom: { style: 'medium', color: { argb: 'FF1E3A8A' } },
+        left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        right: { style: 'thin', color: { argb: 'FFD1D5DB' } }
+      };
+      const doubleBottom = {
+        top: { style: 'thin', color: { argb: 'FF1E3A8A' } },
+        bottom: { style: 'double', color: { argb: 'FF1E3A8A' } },
+        left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        right: { style: 'thin', color: { argb: 'FFD1D5DB' } }
+      };
+
+      const styleCell = (cell, { font, fill, border, alignment, numFmt: fmt } = {}) => {
+        if (font) cell.font = { name: FONT_NAME, ...font };
+        if (fill) cell.fill = fill;
+        if (border) cell.border = border;
+        if (alignment) cell.alignment = alignment;
+        if (fmt) cell.numFmt = fmt;
+      };
+
+      const solidFill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+
+      // ==================== 1. 대시보드_월별결산 ====================
+      const wsDash = wb.addWorksheet('대시보드_월별결산', {
+        views: [{ showGridLines: true, state: 'frozen', xSplit: 3, ySplit: 8 }]
+      });
+
+      // 배너
+      wsDash.mergeCells('A1:R1');
+      wsDash.getCell('A1').value = `  ${y}년 연간 가계부 결산 대시보드 (1월 ~ 12월 자동 집계)`;
+      styleCell(wsDash.getCell('A1'), {
+        font: { bold: true, size: 14, color: { argb: 'FFFFFFFF' } },
+        fill: solidFill('FF1E3A8A'),
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsDash.getRow(1).height = 32;
+
+      wsDash.mergeCells('A2:R2');
+      wsDash.getCell('A2').value = '  💡 수입(남편·아내·기타)과 11개 지출 대분류를 통합하여 1월~12월 수입·지출·순수지를 자동 집계합니다.';
+      styleCell(wsDash.getCell('A2'), {
+        font: { size: 9.5, color: { argb: 'FF334155' } },
+        fill: solidFill('FFEFF6FF'),
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsDash.getRow(2).height = 22;
+      wsDash.getRow(3).height = 8;
+
+      // KPI 요약 (4~5행)
+      const kpiDefs = [
+        { range: ['A4', 'A5'], label: '구분', val: '금액', bg: 'FF1E293B', fg: 'FFFFFFFF', vBg: 'FFF1F5F9', vFg: 'FF0F172A', isText: true },
+        { range: ['B4:C4', 'B5:C5'], label: '누적 총 수입', val: { formula: 'P16' }, bg: 'FF1D4ED8', fg: 'FFFFFFFF', vBg: 'FFEFF6FF', vFg: 'FF1E3A8A', fmt: numFmt },
+        { range: ['D4:G4', 'D5:G5'], label: '누적 총 지출', val: { formula: 'P34' }, bg: 'FFBE123C', fg: 'FFFFFFFF', vBg: 'FFFFF1F2', vFg: 'FF9F1239', fmt: numFmt },
+        { range: ['H4:J4', 'H5:J5'], label: '순수지 (수입 - 지출)', val: { formula: 'B5-D5' }, bg: 'FF047857', fg: 'FFFFFFFF', vBg: 'FFECFDF5', vFg: 'FF065F46', fmt: numFmt },
+        { range: ['K4:M4', 'K5:M5'], label: '월 평균 지출 (실적 월 기준)', val: { formula: 'IFERROR(AVERAGEIF(D34:O34,"<>0"),0)' }, bg: 'FFB45309', fg: 'FFFFFFFF', vBg: 'FFFFFBEB', vFg: 'FF92400E', fmt: numFmt },
+        { range: ['N4:R4', 'N5:R5'], label: '최대 지출 대분류', val: { formula: 'IF(D5=0,"-",INDEX(B22:B33,MATCH(MAX(P22:P33),P22:P33,0)))' }, bg: 'FF6D28D9', fg: 'FFFFFFFF', vBg: 'FFF5F3FF', vFg: 'FF4C1D95', isText: true }
+      ];
+      kpiDefs.forEach(k => {
+        if (k.range[0].includes(':')) wsDash.mergeCells(k.range[0]);
+        if (k.range[1].includes(':')) wsDash.mergeCells(k.range[1]);
+        const cTop = wsDash.getCell(k.range[0].split(':')[0]);
+        const cBot = wsDash.getCell(k.range[1].split(':')[0]);
+        cTop.value = k.label;
+        styleCell(cTop, {
+          font: { bold: true, size: 9.5, color: { argb: k.fg } },
+          fill: solidFill(k.bg),
+          border: thinBorder,
+          alignment: { horizontal: 'center', vertical: 'middle' }
+        });
+        cBot.value = k.val;
+        styleCell(cBot, {
+          font: { bold: true, size: 12, color: { argb: k.vFg } },
+          fill: solidFill(k.vBg),
+          border: mediumBottom,
+          alignment: { horizontal: 'center', vertical: 'middle' },
+          numFmt: k.fmt
+        });
+      });
+      wsDash.getRow(4).height = 20;
+      wsDash.getRow(5).height = 26;
+      wsDash.getRow(6).height = 10;
+
+      // 1. 월간 수입 현황 (7~17행)
+      wsDash.mergeCells('A7:R7');
+      wsDash.getCell('A7').value = '  1. 월간 수입 현황 (1월 ~ 12월 · 대분류/소분류 자동 집계)';
+      styleCell(wsDash.getCell('A7'), {
+        font: { bold: true, size: 10.5, color: { argb: 'FF1E3A8A' } },
+        fill: solidFill('FFDBEAFE'),
+        border: thinBorder,
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsDash.getRow(7).height = 22;
+
+      const incHeaders = ['대분류', '소분류', '비고/구분', '1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월', '연간 합계', '월 평균', '수입 비중'];
+      incHeaders.forEach((h, i) => {
+        const cell = wsDash.getCell(8, i + 1);
+        cell.value = h;
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } },
+          fill: solidFill('FF1E40AF'),
+          border: thinBorder,
+          alignment: { horizontal: 'center', vertical: 'middle' }
+        });
+      });
+      wsDash.getRow(8).height = 22;
+
+      // Row 9: 비고
+      wsDash.mergeCells('A9:C9');
+      wsDash.getCell('A9').value = '비고 / 중요 일정';
+      for (let c = 1; c <= 18; c++) {
+        const cell = wsDash.getCell(9, c);
+        if (c >= 4 && c <= 15) cell.value = notes[c - 3] || '';
+        styleCell(cell, {
+          font: { size: 8.5, color: { argb: 'FF92400E' }, bold: c <= 2 },
+          fill: solidFill('FFFFFBEB'),
+          border: thinBorder,
+          alignment: { horizontal: c <= 2 ? 'center' : 'left', vertical: 'middle', wrapText: true }
+        });
+      }
+      wsDash.getRow(9).height = 24;
+
+      const incRows = [
+        ['남편', '급여'], ['남편', '급여외'],
+        ['아내', '급여'], ['아내', '급여외'],
+        ['기타', '기타'], ['기타', '기타(상품권)']
+      ];
+      incRows.forEach(([maj, min], idx) => {
+        const r = 10 + idx;
+        const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        wsDash.getCell(r, 1).value = maj;
+        wsDash.getCell(r, 2).value = min;
+        wsDash.getCell(r, 3).value = '';
+        for (let c = 1; c <= 3; c++) {
+          styleCell(wsDash.getCell(r, c), {
+            font: { size: 9.5, color: { argb: 'FF1E293B' }, bold: c === 1 },
+            fill: solidFill(rowBg),
+            border: thinBorder,
+            alignment: { horizontal: 'center', vertical: 'middle' }
+          });
+        }
+        for (let m = 0; m < 12; m++) {
+          const col = COL_LETTERS[m + 3];
+          let formula;
+          if (r === 11) {
+            formula = `SUMIFS(가계부_내역입력!$F$5:$F$9994,가계부_내역입력!$B$5:$B$9994,"수입",가계부_내역입력!$J$5:$J$9994,${col}$8,가계부_내역입력!$K$5:$K$9994,$A10,가계부_내역입력!$L$5:$L$9994,$B11)`;
+          } else if (r === 13) {
+            formula = `SUMIFS(가계부_내역입력!$F$5:$F$9994,가계부_내역입력!$B$5:$B$9994,"수입",가계부_내역입력!$J$5:$J$9994,${col}$8,가계부_내역입력!$K$5:$K$9994,$A12,가계부_내역입력!$L$5:$L$9994,$B13)`;
+          } else {
+            formula = maj === '기타'
+              ? `SUMIFS(가계부_내역입력!$F$5:$F$9994,가계부_내역입력!$B$5:$B$9994,"수입",가계부_내역입력!$J$5:$J$9994,${col}$8,가계부_내역입력!$L$5:$L$9994,$B${r})`
+              : `SUMIFS(가계부_내역입력!$F$5:$F$9994,가계부_내역입력!$B$5:$B$9994,"수입",가계부_내역입력!$J$5:$J$9994,${col}$8,가계부_내역입력!$K$5:$K$9994,$A${r},가계부_내역입력!$L$5:$L$9994,$B${r})`;
+          }
+          const c = wsDash.getCell(r, m + 4);
+          c.value = { formula };
+          styleCell(c, { font: { size: 9.5, color: { argb: 'FF334155' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        }
+        const cSum = wsDash.getCell(r, 16);
+        const cAvg = wsDash.getCell(r, 17);
+        const cPct = wsDash.getCell(r, 18);
+        cSum.value = { formula: `SUM(D${r}:O${r})` };
+        cAvg.value = { formula: `IFERROR(AVERAGEIF(D${r}:O${r},"<>0"),0)` };
+        cPct.value = { formula: `IF($P$16=0,0,P${r}/$P$16)` };
+        styleCell(cSum, { font: { bold: true, size: 9.5, color: { argb: 'FF1E3A8A' } }, fill: solidFill('FFEFF6FF'), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        styleCell(cAvg, { font: { size: 9.5, color: { argb: 'FF475569' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        styleCell(cPct, { font: { size: 9.5, color: { argb: 'FF475569' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt: pctFmt });
+        wsDash.getRow(r).height = 20;
+      });
+
+      // 수입 대분류 세로 병합 (남편/아내/기타)
+      wsDash.mergeCells('A10:A11');
+      wsDash.mergeCells('A12:A13');
+      wsDash.mergeCells('A14:A15');
+
+      // Row 16: 총 수입 합계
+      wsDash.mergeCells('A16:C16');
+      wsDash.getCell('A16').value = '총 수입 합계';
+      for (let c = 1; c <= 18; c++) {
+        const cell = wsDash.getCell(16, c);
+        if (c >= 4) {
+          const col = COL_LETTERS[c - 1];
+          cell.value = { formula: `SUM(${col}10:${col}15)` };
+        }
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FF1E3A8A' } },
+          fill: solidFill('FFDBEAFE'),
+          border: mediumBottom,
+          alignment: { horizontal: c <= 3 ? 'center' : 'right', vertical: 'middle' },
+          numFmt: c === 18 ? pctFmt : (c >= 4 ? numFmt : undefined)
+        });
+      }
+      wsDash.getRow(16).height = 22;
+
+      // Row 17: 월별 순수지
+      wsDash.mergeCells('A17:C17');
+      wsDash.getCell('A17').value = '월별 순수지 (수입-지출)';
+      for (let c = 1; c <= 18; c++) {
+        const cell = wsDash.getCell(17, c);
+        if (c >= 4 && c <= 16) {
+          const col = COL_LETTERS[c - 1];
+          cell.value = { formula: `${col}16-${col}34` };
+        } else if (c === 17) {
+          cell.value = { formula: 'IFERROR(AVERAGEIF(D17:O17,"<>0"),0)' };
+        } else if (c === 18) {
+          cell.value = { formula: 'IF(P16=0,0,P17/P16)' };
+        }
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FF065F46' } },
+          fill: solidFill('FFECFDF5'),
+          border: doubleBottom,
+          alignment: { horizontal: c <= 3 ? 'center' : 'right', vertical: 'middle' },
+          numFmt: c === 18 ? pctFmt : (c >= 4 ? numFmt : undefined)
+        });
+      }
+      wsDash.getRow(17).height = 22;
+      wsDash.getRow(18).height = 8;
+      wsDash.getRow(19).height = 8;
+
+      // 2. 대분류별 월간 지출 현황 (20~33행)
+      wsDash.mergeCells('A20:R20');
+      wsDash.getCell('A20').value = '  2. 대분류별 월간 지출 현황 (1월 ~ 12월 · 12개 대분류)';
+      styleCell(wsDash.getCell('A20'), {
+        font: { bold: true, size: 10.5, color: { argb: 'FF9F1239' } },
+        fill: solidFill('FFFFE4E6'),
+        border: thinBorder,
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsDash.getRow(20).height = 22;
+
+      const expHeaders = ['구분', '대분류', '비고', '1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월', '연간 합계', '월 평균', '지출 비중'];
+      expHeaders.forEach((h, i) => {
+        const cell = wsDash.getCell(21, i + 1);
+        cell.value = h;
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } },
+          fill: solidFill('FFBE123C'),
+          border: thinBorder,
+          alignment: { horizontal: 'center', vertical: 'middle' }
+        });
+      });
+      wsDash.getRow(21).height = 22;
+
+      const expMajors = Object.keys(EXPENSE_MASTER);
+      expMajors.forEach((maj, idx) => {
+        const r = 22 + idx;
+        const grp = EXPENSE_GROUPS['변동지출'].includes(maj) ? '변동지출' : '고정지출';
+        const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        const grpBg = grp === '변동지출' ? 'FFF1F5F9' : 'FFEEF2FF';
+        const grpFg = grp === '변동지출' ? 'FF334155' : 'FF3730A3';
+
+        wsDash.getCell(r, 1).value = grp;
+        wsDash.getCell(r, 2).value = maj;
+        wsDash.getCell(r, 3).value = '';
+        styleCell(wsDash.getCell(r, 1), { font: { bold: true, size: 9, color: { argb: grpFg } }, fill: solidFill(grpBg), border: thinBorder, alignment: { horizontal: 'center', vertical: 'middle' } });
+        styleCell(wsDash.getCell(r, 2), { font: { bold: true, size: 9.5, color: { argb: 'FF1E293B' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'center', vertical: 'middle' } });
+        styleCell(wsDash.getCell(r, 3), { font: { size: 9 }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'center', vertical: 'middle' } });
+
+        for (let m = 0; m < 12; m++) {
+          const col = COL_LETTERS[m + 3];
+          const c = wsDash.getCell(r, m + 4);
+          c.value = { formula: `-SUMIFS(가계부_내역입력!$F$5:$F$9994,가계부_내역입력!$B$5:$B$9994,"지출",가계부_내역입력!$J$5:$J$9994,${col}$21,가계부_내역입력!$K$5:$K$9994,$B${r})` };
+          styleCell(c, { font: { size: 9.5, color: { argb: 'FF334155' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        }
+        const cSum = wsDash.getCell(r, 16);
+        const cAvg = wsDash.getCell(r, 17);
+        const cPct = wsDash.getCell(r, 18);
+        cSum.value = { formula: `SUM(D${r}:O${r})` };
+        cAvg.value = { formula: `IFERROR(AVERAGEIF(D${r}:O${r},"<>0"),0)` };
+        cPct.value = { formula: `IF($P$34=0,0,P${r}/$P$34)` };
+        styleCell(cSum, { font: { bold: true, size: 9.5, color: { argb: 'FF9F1239' } }, fill: solidFill('FFFFF1F2'), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        styleCell(cAvg, { font: { size: 9.5, color: { argb: 'FF475569' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        styleCell(cPct, { font: { size: 9.5, color: { argb: 'FF475569' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt: pctFmt });
+        wsDash.getRow(r).height = 20;
+      });
+
+      // 지출 구분 세로 병합 (변동지출 22~28, 고정지출 29~32)
+      wsDash.mergeCells('A22:A28');
+      wsDash.mergeCells('A29:A33');
+
+      wsDash.mergeCells('A34:C34');
+      wsDash.getCell('A34').value = '총 지출 합계';
+      for (let c = 1; c <= 18; c++) {
+        const cell = wsDash.getCell(34, c);
+        if (c >= 4) {
+          const col = COL_LETTERS[c - 1];
+          cell.value = { formula: `SUM(${col}22:${col}33)` };
+        }
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FF9F1239' } },
+          fill: solidFill('FFFFE4E6'),
+          border: doubleBottom,
+          alignment: { horizontal: c <= 3 ? 'center' : 'right', vertical: 'middle' },
+          numFmt: c === 18 ? pctFmt : (c >= 4 ? numFmt : undefined)
+        });
+      }
+      wsDash.getRow(35).height = 22;
+
+      // ==================== 대시보드 그래프 삽입 (34~49행) ====================
+      wsDash.mergeCells('A35:R35');
+      wsDash.getCell('A35').value = '  📊 월별 수입 / 지출 / 순수지 추이 및 대분류별 지출 비중';
+      styleCell(wsDash.getCell('A35'), {
+        font: { bold: true, size: 10.5, color: { argb: 'FF1E3A8A' } },
+        fill: solidFill('FFEFF6FF'),
+        border: thinBorder,
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsDash.getRow(34).height = 22;
+      for (let rr = 36; rr <= 50; rr++) wsDash.getRow(rr).height = 18;
+
+      // 네이티브 엑셀 차트(실시간 수식 연동)는 파일 저장 직전 JSZip으로 XML에 직접 삽입됩니다.
+
+      // 3. 소분류별 월간 상세 지출 현황 (51~93행)
+      wsDash.mergeCells('A51:R51');
+      wsDash.getCell('A51').value = '  3. 소분류별 월간 상세 지출 현황 (39개 세부 항목)';
+      styleCell(wsDash.getCell('A51'), {
+        font: { bold: true, size: 10.5, color: { argb: 'FF1E293B' } },
+        fill: solidFill('FFE2E8F0'),
+        border: thinBorder,
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsDash.getRow(51).height = 22;
+
+      const subHeaders = ['구분', '대분류', '소분류', '1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월', '연간 합계', '지출 비중', ''];
+      subHeaders.forEach((h, i) => {
+        const cell = wsDash.getCell(53, i + 1);
+        cell.value = h;
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } },
+          fill: solidFill('FF334155'),
+          border: thinBorder,
+          alignment: { horizontal: 'center', vertical: 'middle' }
+        });
+      });
+      wsDash.getRow(53).height = 22;
+
+      EXPENSE_SUB_ROWS.forEach(([grp, maj, min], idx) => {
+        const r = 54 + idx;
+        const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        wsDash.getCell(r, 1).value = grp;
+        wsDash.getCell(r, 2).value = maj;
+        wsDash.getCell(r, 3).value = min;
+        for (let c = 1; c <= 3; c++) {
+          styleCell(wsDash.getCell(r, c), {
+            font: { size: 9, color: { argb: 'FF1E293B' }, bold: c === 2 },
+            fill: solidFill(rowBg),
+            border: thinBorder,
+            alignment: { horizontal: 'center', vertical: 'middle' }
+          });
+        }
+        for (let m = 0; m < 12; m++) {
+          const col = COL_LETTERS[m + 3];
+          const c = wsDash.getCell(r, m + 4);
+          c.value = { formula: `-SUMIFS(가계부_내역입력!$F$5:$F$9994,가계부_내역입력!$B$5:$B$9994,"지출",가계부_내역입력!$J$5:$J$9994,${col}$53,가계부_내역입력!$L$5:$L$9994,$C${r})` };
+          styleCell(c, { font: { size: 9, color: { argb: 'FF334155' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        }
+        const cSum = wsDash.getCell(r, 16);
+        const cPct = wsDash.getCell(r, 17);
+        cSum.value = { formula: `SUM(D${r}:O${r})` };
+        cPct.value = { formula: `IF($P$93=0,0,P${r}/$P$93)` };
+        styleCell(cSum, { font: { bold: true, size: 9, color: { argb: 'FF1E293B' } }, fill: solidFill('FFF1F5F9'), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt });
+        styleCell(cPct, { font: { size: 9, color: { argb: 'FF475569' } }, fill: solidFill(rowBg), border: thinBorder, alignment: { horizontal: 'right', vertical: 'middle' }, numFmt: pctFmt });
+        styleCell(wsDash.getCell(r, 18), { fill: solidFill(rowBg), border: thinBorder });
+        wsDash.getRow(r).height = 19;
+      });
+
+      // 소분류 구분(A열) 및 대분류(B열) 세로 병합
+      const subStartRow = 54;
+      let grpStart = subStartRow;
+      for (let i = 1; i <= EXPENSE_SUB_ROWS.length; i++) {
+        if (i === EXPENSE_SUB_ROWS.length || EXPENSE_SUB_ROWS[i][0] !== EXPENSE_SUB_ROWS[i - 1][0]) {
+          const grpEnd = subStartRow + i - 1;
+          if (grpEnd > grpStart) wsDash.mergeCells(`A${grpStart}:A${grpEnd}`);
+          grpStart = subStartRow + i;
+        }
+      }
+      let majStart = subStartRow;
+      for (let i = 1; i <= EXPENSE_SUB_ROWS.length; i++) {
+        if (i === EXPENSE_SUB_ROWS.length || EXPENSE_SUB_ROWS[i][1] !== EXPENSE_SUB_ROWS[i - 1][1]) {
+          const majEnd = subStartRow + i - 1;
+          if (majEnd > majStart) wsDash.mergeCells(`B${majStart}:B${majEnd}`);
+          majStart = subStartRow + i;
+        }
+      }
+
+      wsDash.mergeCells('A93:C93');
+      wsDash.getCell('A93').value = '합계';
+      for (let c = 1; c <= 18; c++) {
+        const cell = wsDash.getCell(93, c);
+        if (c >= 4 && c <= 16) {
+          const col = COL_LETTERS[c - 1];
+          cell.value = { formula: `SUM(${col}54:${col}92)` };
+        }
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FF0F172A' } },
+          fill: solidFill('FFE2E8F0'),
+          border: doubleBottom,
+          alignment: { horizontal: c <= 3 ? 'center' : 'right', vertical: 'middle' },
+          numFmt: (c >= 4 && c <= 16) ? numFmt : undefined
+        });
+      }
+      wsDash.getRow(94).height = 22;
+
+      wsDash.columns = [
+        { width: 11 }, { width: 14 }, { width: 18 },
+        ...Array(12).fill({ width: 12 }),
+        { width: 14 }, { width: 12 }, { width: 10 }
+      ];
+
+      // ==================== 2. 가계부_내역입력 ====================
+      const wsTx = wb.addWorksheet('가계부_내역입력', {
+        views: [{ showGridLines: true, state: 'frozen', ySplit: 4 }]
+      });
+      wsTx.mergeCells('A1:L1');
+      wsTx.getCell('A1').value = '  가계부 상세 내역 입력 및 자동 분류 시트';
+      styleCell(wsTx.getCell('A1'), {
+        font: { bold: true, size: 13, color: { argb: 'FFFFFFFF' } },
+        fill: solidFill('FF0F172A'),
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsTx.getRow(1).height = 30;
+
+      wsTx.mergeCells('A2:L2');
+      wsTx.getCell('A2').value = '  💡 대시보드_월별결산 시트가 5행 이후 데이터(F열 금액, B열 타입, J열 월, K열 대분류, L열 소분류)를 자동 집계합니다.';
+      styleCell(wsTx.getCell('A2'), {
+        font: { size: 9.5, color: { argb: 'FF334155' } },
+        fill: solidFill('FFF1F5F9'),
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsTx.getRow(2).height = 20;
+      wsTx.getRow(3).height = 8;
+
+      const txHeaders = ['날짜', '타입', '앱 대분류', '앱 소분류', '내용 (가맹점명)', '금액', '화폐', '결제수단', '메모 (구매품목)', '월', '맞춤 대분류', '맞춤 소분류'];
+      const hRow = wsTx.getRow(4);
+      txHeaders.forEach((h, i) => {
+        const cell = hRow.getCell(i + 1);
+        cell.value = h;
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } },
+          fill: solidFill('FF2563EB'),
+          border: thinBorder,
+          alignment: { horizontal: 'center', vertical: 'middle' }
+        });
+      });
+      hRow.height = 24;
+      wsTx.autoFilter = 'A4:L4';
+
+      txs.forEach((t, idx) => {
+        const r = 5 + idx;
+        const row = wsTx.getRow(r);
+        const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        const absAmt = Math.abs(Number(t.amount) || 0);
+        const signedAmt = t.type === '지출' ? -absAmt : absAmt;
+        const dp = t.date ? String(t.date).split('-') : [];
+        const dateObj = dp.length === 3 ? new Date(Date.UTC(Number(dp[0]), Number(dp[1]) - 1, Number(dp[2]))) : null;
+
+        row.getCell(1).value = dateObj && !isNaN(dateObj) ? dateObj : (t.date || '');
+        row.getCell(2).value = t.type || '지출';
+        row.getCell(3).value = t.appMajor || '';
+        row.getCell(4).value = t.appMinor || '';
+        row.getCell(5).value = t.merchant || '';
+        row.getCell(6).value = signedAmt;
+        row.getCell(7).value = t.currency || 'KRW';
+        row.getCell(8).value = t.payment || '';
+        row.getCell(9).value = t.memo || '';
+        const monthRes = `${t.month || (t.date ? Number(t.date.split('-')[1]) : 1)}월`;
+        const majorRes = t.type === '이체' ? '[이체 제외]' : (t.major || '기타');
+        const minorRes = t.type === '이체' ? '[이체 제외]' : (t.minor || '미분류');
+
+        row.getCell(10).value = {
+          formula: `IF(A${r}="","",IF(ISNUMBER(A${r}),MONTH(A${r}),MONTH(DATEVALUE(LEFT(A${r},10))))&"월")`,
+          result: monthRes
+        };
+        const hayExcel = `${t.merchant || ''} ${t.memo || ''}`.toLowerCase();
+        const rulesArr = appState.rules || [];
+        let excelRuleMatch = null;
+        for (let i = rulesArr.length - 1; i >= 0; i--) {
+          const rRule = rulesArr[i];
+          const kw = String(rRule && rRule.keyword || '').trim().toLowerCase();
+          if (kw && hayExcel.includes(kw)) {
+            excelRuleMatch = rRule;
+            break;
+          }
+        }
+        const formulaMajorExpected = t.type === '이체'
+          ? '[이체 제외]'
+          : (t.type === '수입' && t.appMajor === '경조/선물'
+            ? '기타'
+            : (excelRuleMatch && excelRuleMatch.major ? excelRuleMatch.major : (t.type === '수입' ? '기타' : '생활비')));
+        const formulaMinorExpected = t.type === '이체'
+          ? '[이체 제외]'
+          : (t.type === '수입' && t.appMajor === '경조/선물'
+            ? (t.appMinor === '상품권' ? '기타(상품권)' : '기타')
+            : (excelRuleMatch && excelRuleMatch.minor ? excelRuleMatch.minor : '기타'));
+
+        const manualOverridesFormula = Boolean(
+          t.manualCategory &&
+          t.type !== '이체' &&
+          (formulaMajorExpected !== majorRes || formulaMinorExpected !== minorRes)
+        );
+
+        if (manualOverridesFormula) {
+          row.getCell(11).value = majorRes;
+          row.getCell(12).value = minorRes;
+        } else {
+          row.getCell(11).value = {
+            formula: `IF(E${r}="","",IF(B${r}="이체","[이체 제외]",IF(AND(B${r}="수입",C${r}="경조/선물"),"기타",IFERROR(LOOKUP(2,1/((자동분류_기준표!$A$5:$A$1229<>"")*ISNUMBER(SEARCH(자동분류_기준표!$A$5:$A$1229,E${r}&" "&I${r}))),자동분류_기준표!$C$5:$C$1229),IF(B${r}="수입","기타","생활비")))))`,
+            result: majorRes
+          };
+          row.getCell(12).value = {
+            formula: `IF(AND(B${r}="수입",C${r}="경조/선물",D${r}="상품권"),"기타(상품권)",IF(AND(B${r}="수입",C${r}="경조/선물",D${r}="현금"),"기타",IF(E${r}="","",IF(B${r}="이체","[이체 제외]",IFERROR(LOOKUP(2,1/((자동분류_기준표!$A$5:$A$1229<>"")*ISNUMBER(SEARCH(자동분류_기준표!$A$5:$A$1229,E${r}&" "&I${r}))),자동분류_기준표!$B$5:$B$1229),"기타")))))`,
+            result: minorRes
+          };
+        }
+
+        for (let c = 1; c <= 12; c++) {
+          const isAmt = c === 6;
+          const isCenter = [1, 2, 7, 10, 11, 12].includes(c);
+          const colorArgb = isAmt
+            ? (t.type === '수입' ? 'FF1D4ED8' : t.type === '지출' ? 'FFBE123C' : 'FF64748B')
+            : 'FF1E293B';
+          styleCell(row.getCell(c), {
+            font: { size: 9.5, color: { argb: colorArgb }, bold: isAmt },
+            fill: solidFill(rowBg),
+            border: thinBorder,
+            alignment: { horizontal: isAmt ? 'right' : (isCenter ? 'center' : 'left'), vertical: 'middle' },
+            numFmt: c === 1 && dateObj && !isNaN(dateObj) ? 'yyyy-mm-dd' : (isAmt ? numFmt : undefined)
+          });
+        }
+        row.height = 20;
+      });
+
+      wsTx.columns = [
+        { width: 13 }, { width: 9 }, { width: 13 }, { width: 13 },
+        { width: 28 }, { width: 14 }, { width: 8 }, { width: 20 },
+        { width: 26 }, { width: 8 }, { width: 14 }, { width: 16 }
+      ];
+
+      // ==================== 3. 자동분류_기준표 ====================
+      const wsRules = wb.addWorksheet('자동분류_기준표', {
+        views: [{ showGridLines: true, state: 'frozen', ySplit: 4 }]
+      });
+      wsRules.mergeCells('A1:G1');
+      wsRules.getCell('A1').value = '  가맹점 및 쇼핑몰 구매품목 자동 분류 기준표 (대분류 11개 / 소분류 38개)';
+      styleCell(wsRules.getCell('A1'), {
+        font: { bold: true, size: 13, color: { argb: 'FFFFFFFF' } },
+        fill: solidFill('FF1E293B'),
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsRules.getRow(1).height = 30;
+
+      wsRules.mergeCells('A2:G2');
+      wsRules.getCell('A2').value = '  💡 아래쪽 행에 있는 키워드가 우선 적용됩니다.';
+      styleCell(wsRules.getCell('A2'), {
+        font: { size: 9.5, color: { argb: 'FF334155' } },
+        fill: solidFill('FFF1F5F9'),
+        alignment: { horizontal: 'left', vertical: 'middle' }
+      });
+      wsRules.getRow(2).height = 20;
+      wsRules.getRow(3).height = 8;
+
+      const ruleHeaders = ['키워드 (가맹점/품목)', '소분류', '대분류', '', 'No.', '대분류 (11개)', '전체 소분류 마스터 (38개)'];
+      ruleHeaders.forEach((h, i) => {
+        const cell = wsRules.getCell(4, i + 1);
+        cell.value = h;
+        if (i === 3) return;
+        styleCell(cell, {
+          font: { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } },
+          fill: solidFill(i < 3 ? 'FF334155' : 'FF1E3A8A'),
+          border: thinBorder,
+          alignment: { horizontal: 'center', vertical: 'middle' }
+        });
+      });
+      wsRules.getRow(4).height = 24;
+
+      (appState.rules || []).forEach((r, idx) => {
+        const rowNum = 5 + idx;
+        const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        wsRules.getCell(rowNum, 1).value = r.keyword || '';
+        wsRules.getCell(rowNum, 2).value = r.minor || '';
+        wsRules.getCell(rowNum, 3).value = r.major || '';
+        for (let c = 1; c <= 3; c++) {
+          styleCell(wsRules.getCell(rowNum, c), {
+            font: { size: 9.5, color: { argb: 'FF1E293B' }, bold: c === 1 },
+            fill: solidFill(rowBg),
+            border: thinBorder,
+            alignment: { horizontal: c === 1 ? 'left' : 'center', vertical: 'middle' }
+          });
+        }
+      });
+
+      EXPENSE_SUB_ROWS.forEach(([, maj, min], idx) => {
+        const rowNum = 5 + idx;
+        const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        wsRules.getCell(rowNum, 5).value = idx + 1;
+        wsRules.getCell(rowNum, 6).value = maj;
+        wsRules.getCell(rowNum, 7).value = min;
+        for (let c = 5; c <= 7; c++) {
+          styleCell(wsRules.getCell(rowNum, c), {
+            font: { size: 9.5, color: { argb: 'FF1E293B' }, bold: c === 6 },
+            fill: solidFill(rowBg),
+            border: thinBorder,
+            alignment: { horizontal: 'center', vertical: 'middle' }
+          });
+        }
+      });
+
+      wsRules.columns = [
+        { width: 24 }, { width: 18 }, { width: 15 }, { width: 4 },
+        { width: 7 }, { width: 16 }, { width: 24 }
+      ];
+
+      // 파일 다운로드 (JSZip으로 네이티브 엑셀 실시간 연동 차트 XML 주입)
+      const rawBuffer = await wb.xlsx.writeBuffer();
+      let finalBuffer = rawBuffer;
+      if (window.JSZip) {
+        try {
+          finalBuffer = await injectNativeExcelCharts(rawBuffer, y);
+        } catch (err) {
+          console.warn('Native chart injection failed, falling back:', err);
+        }
+      }
+      const blob = new Blob([finalBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `우리집_가계부_${y}년.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      showToast(`'우리집_가계부_${y}년.xlsx' 다운로드가 시작되었습니다.`, 'success');
+    };
+
+    // ==================== INITIALIZE ====================
+    function renderAll() {
+      renderYearSelect();
+      populateFilterCategories();
+      renderDashboard();
+      renderTransactions();
+      renderRules();
+      lucide.createIcons();
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW register failed:', e));
+      }
+      await initStorage();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
